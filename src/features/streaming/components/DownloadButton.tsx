@@ -36,7 +36,6 @@ export function DownloadButton({
   const [links, setLinks] = useState<DownloadLink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [activeDownload, setActiveDownload] = useState<string | null>(null);
-  const [failedLink, setFailedLink] = useState<DownloadLink | null>(null);
   const [sourceType, setSourceType] = useState<'discovered' | 'estimated'>('estimated');
 
   const handleOpen = useCallback(() => {
@@ -45,7 +44,6 @@ export function DownloadButton({
     setError(null);
     setLinks([]);
     setActiveDownload(null);
-    setFailedLink(null);
   }, []);
 
   const handleClose = useCallback(() => {
@@ -54,7 +52,6 @@ export function DownloadButton({
     setLinks([]);
     setError(null);
     setActiveDownload(null);
-    setFailedLink(null);
   }, []);
 
   // Fetch download sources when modal opens
@@ -113,7 +110,6 @@ export function DownloadButton({
         setState('ready');
       }, 4000);
     } catch {
-      setFailedLink(link);
       setState('download_failed');
     }
   }, []);
@@ -123,7 +119,6 @@ export function DownloadButton({
     setError(null);
     setLinks([]);
     setActiveDownload(null);
-    setFailedLink(null);
   }, []);
 
   // Get embed URL for browser fallback

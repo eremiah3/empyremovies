@@ -12,14 +12,13 @@ import { useFavorites } from '@/features/favorites/hooks/useFavorites';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
 import { validateAvatarFile, uploadAvatar } from '@/features/user-dashboard/services/avatarService';
 import { tmdbService } from '@/shared/services/tmdb';
-import { usePremiumStore } from '@/features/premium/store/premiumStore';
-import { getBackdropUrl, getFallbackBackdrop, getPosterUrl } from '@/shared/utils/imageHelpers';
+import { getBackdropUrl, getFallbackBackdrop } from '@/shared/utils/imageHelpers';
 import { Link } from 'react-router-dom';
 import { cn } from '@/shared/utils/cn';
 import { ROUTES } from '@/shared/constants/routes';
 import { PREMIUM_DURATION_DAYS } from '@/shared/constants/api';
 import { getDaysRemaining } from '@/features/payments/services/subscriptionService';
-import type { MediaType } from '@/shared/types/common';
+// import type { MediaType } from '@/shared/types/common';
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {
   flutterwave: 'Card (Flutterwave)',
@@ -79,7 +78,6 @@ function PremiumCrown({ className }: { className?: string }) {
 // ─── Dashboard Page ──────────────────────────────────────
 export default function DashboardPage() {
   const { user, updateProfile, logout } = useAuthStore();
-  const premiumDisplayItems = usePremiumStore((state) => state.displayItems);
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [username, setUsername] = useState(user?.username ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
@@ -303,14 +301,6 @@ export default function DashboardPage() {
     mediaType: item.mediaType,
     title: item.title,
     posterPath: item.posterPath,
-  }));
-
-  const premiumRowItems = premiumDisplayItems.slice(0, 15).map((item) => ({
-    id: String(item.id),
-    mediaId: item.id,
-    mediaType: (item as any).media_type ?? ('title' in item ? ('movie' as MediaType) : ('tv' as MediaType)),
-    title: (item as any).title ?? (item as any).name ?? 'Unknown',
-    posterPath: item.poster_path,
   }));
 
   return (

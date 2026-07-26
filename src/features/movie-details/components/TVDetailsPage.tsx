@@ -81,9 +81,6 @@ export default function TVDetailsPage() {
 
   const backdropUrl = getBackdropUrl(show.backdrop_path, 'original');
   const posterUrl = getPosterUrl(show.poster_path, 'large');
-  const trailer = show.videos.results.find(
-    (v) => v.type === 'Trailer' && v.site === 'YouTube' && v.official,
-  );
   const premium = isPremiumId(show.id, 'tv');
 
   const episodes = seasonState.data?.episodes ?? [];

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { getBackdropUrl, getPosterUrl } from '@/shared/utils/imageHelpers';
+import { getBackdropUrl } from '@/shared/utils/imageHelpers';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
 import { useAuthStore } from '@/features/auth/store/authStore';
 
@@ -49,7 +49,6 @@ export function InlinePlayer({
       ? `${VIDEASY_BASE}/movie/${tmdbId}`
       : `${VIDEASY_BASE}/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
 
-  const posterUrl = posterPath ? getPosterUrl(posterPath, 'large') : undefined;
   const backdropUrl = backdropPath ? getBackdropUrl(backdropPath, 'original') : undefined;
 
   // ─── Preconnect to Videasy for faster load ─────────────

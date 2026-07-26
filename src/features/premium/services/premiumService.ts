@@ -77,10 +77,6 @@ function isMovie(item: TMDBMovie | TMDBTVShow): item is TMDBMovie {
   return 'title' in item;
 }
 
-function isTV(item: TMDBMovie | TMDBTVShow): item is TMDBTVShow {
-  return 'name' in item;
-}
-
 function isWithinDays(dateStr: string | null | undefined, daysMs: number): boolean {
   if (!dateStr) return false;
   const date = new Date(dateStr).getTime();
@@ -345,9 +341,7 @@ export async function getPremiumContent(): Promise<PremiumContentResult> {
   const highVoteCountMovieIds = new Set(
     topRatedMovies.filter((m) => m.vote_count > VOTE_COUNT_HIGH).map((m) => m.id),
   );
-  const highVoteCountTVIds = new Set(
-    topRatedTV.filter((t) => t.vote_count > VOTE_COUNT_HIGH).map((t) => t.id),
-  );
+  // (highVoteCountTVIds unused, TV scoring uses vote_count directly)
 
   // High vote average IDs
   const highVoteAvgMovieIds = new Set(

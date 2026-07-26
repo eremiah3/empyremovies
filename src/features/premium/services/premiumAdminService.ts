@@ -2,7 +2,6 @@ import { db } from '@/shared/services/firebase';
 import {
   doc,
   setDoc,
-  getDoc,
   getDocs,
   deleteDoc,
   collection,

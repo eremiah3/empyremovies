@@ -1,7 +1,6 @@
 import { getPremiumContent, clearPremiumCache } from './premiumService';
 import { db } from '@/shared/services/firebase';
 import { collection, getDocs, query, orderBy } from 'firebase/firestore';
-import type { TMDBMovie, TMDBTVShow } from '@/shared/types/common';
 
 export interface PremiumSelectionItem {
   tmdbId: number;
