@@ -1,0 +1,149 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // ─── Users ─────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId);
+
+      // Granting premium is a privileged write now that payments are
+      // verified server-side (see functions/src/index.ts) — only an admin,
+      // or the verifyAndActivateSubscription Cloud Function (which uses the
+      // Admin SDK and bypasses these rules entirely), can do it.
+      //
+      // The one thing an owner can still do unassisted is the reverse: the
+      // lazy expiry check (checkAndExpireSubscription, run on login/app
+      // refresh/before watching) flips a lapsed subscription from
+      // premium/active back to free/expired. That's a self-service
+      // downgrade, never an escalation, so it's safe to allow directly.
+      function isSelfExpiry() {
+        return resource.data.role == 'premium' &&
+          request.resource.data.role == 'free' &&
+          request.resource.data.subscriptionStatus == 'expired' &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['role', 'subscriptionStatus', 'updatedAt']);
+      }
+
+      // Non-sensitive profile edits are always fine for an owner to make
+      // themselves. `emailVerified` is included because the client-side
+      // sync (userSyncService) re-syncs it from the live Firebase Auth
+      // value on every login — it's not user-supplied input, just a
+      // mirror of a field only Firebase Auth itself can actually set.
+      // `lastLoginAt` is included for the same reason: userSyncService
+      // bumps it on every login alongside `updatedAt` — it was missing
+      // from this list before, which would have silently rejected that
+      // write (and therefore every other field bundled into it) on every
+      // login past the first, if the deployed rules matched this file.
+      function isProfileEdit() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'photoURL', 'username', 'phone', 'country', 'emailVerified', 'lastLoginAt', 'updatedAt']);
+      }
+
+      allow update: if isAdmin() || (isOwner(userId) && (isSelfExpiry() || isProfileEdit()));
+      allow delete: if isAdmin();
+    }
+
+    // ─── Personal collections (owner-only) ──────────────────
+    // `resource == null` covers existence checks (isInWatchlist/isInFavorites
+    // do a getDoc() before the doc necessarily exists) — for a non-existent
+    // document `resource` is null, so `resource.data.userId` alone throws
+    // and the read is denied even though the caller is asking about their
+    // own would-be document. Allowing the null case only lets a signed-in
+    // user learn whether *some* doc ID exists, never any of its data.
+    match /watchlist/{docId} {
+      allow read, delete: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /favorites/{docId} {
+      allow read, delete: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /continueWatching/{docId} {
+      allow read, delete: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+    }
+
+    match /watchHistory/{docId} {
+      allow read, delete: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /notifications/{docId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      // Only the "read" flag is user-editable; creation is admin/system-only.
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isAdmin();
+    }
+
+    // ─── Subscriptions & payments ────────────────────────────
+    match /subscriptions/{docId} {
+      // Written by the verifyAndActivateSubscription Cloud Function
+      // (Admin SDK, bypasses rules) or by an admin approving a bank
+      // transfer — never directly by the paying user.
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /paymentRequests/{docId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Idempotency ledger for verifyAndActivateSubscription — written only
+    // by the Cloud Function via the Admin SDK, never by clients.
+    match /processedPayments/{docId} {
+      allow read, write: if false;
+    }
+
+    // ─── Premium catalog ──────────────────────────────────────
+    // Any signed-in user can read the curated premium list (used to render
+    // badges/gates); only admins manage it.
+    match /premiumMovies/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ─── Announcements ─────────────────────────────────────────
+    match /announcements/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ─── Premium selection cache ────────────────────────────────
+    // A shared, self-healing content cache (algorithmically-scored TMDB
+    // titles) — not sensitive data. Any signed-in client may refresh it so
+    // Premium never stays empty waiting on an admin visit.
+    match /premiumSelection/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // ─── App-wide settings (e.g. maintenance mode) ──────────────
+    match /appSettings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

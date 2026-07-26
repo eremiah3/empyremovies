@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// Mirrors Firebase Auth users. Created on first payment interaction.
+/// Role is source-of-truth for premium access (checked via middleware).
+model User {
+  id                 String   @id @default(uuid())
+  firebaseUid        String   @unique
+  email              String
+  displayName        String?
+  role               String   @default("free") // free | premium | admin
+  subscriptionStatus String   @default("free") // free | active | expired | suspended
+
+  // Cached subscription info (source of truth is Subscription table)
+  currentPlanId      String?
+  subscriptionStartAt DateTime?
+  subscriptionEndAt   DateTime?
+
+  blocked            Boolean  @default(false)
+  blockedReason      String?
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // Relations
+  subscriptions      Subscription[]
+  transactions       Transaction[]
+  virtualAccounts    VirtualAccount[]
+  paymentRequests    PaymentRequest[]
+  auditLogs          AuditLog[]
+  notifications      Notification[]
+
+  @@map("users")
+}
+
+/// Every payment transaction — card, virtual account, manual.
+/// Single source of truth for payment verification.
+model Transaction {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  provider          String   // flutterwave | bank_transfer
+  paymentMethod     String   // card | virtual_account | manual
+  amount            Float
+  currency          String   @default("NGN")
+  planId            String   // monthly | quarterly | yearly | vip
+  txRef             String   @unique // Our unique transaction reference
+  flutterwaveId     String?  // Flutterwave transaction ID (after verification)
+  flutterwaveRef    String?  // Flutterwave reference (flw_ref)
+
+  status            String   @default("pending")
+  // pending | verified | failed | refunded | reversed | disputed
+
+  // Verification results
+  verifiedAmount    Float?
+  verifiedCurrency  String?
+  verifiedCustomerEmail String?
+  verificationResult String? // Full JSON response from Flutterwave
+  verificationMethod String? // card_api | webhook | admin_review
+  verifiedAt        DateTime?
+
+  // Manual bank transfer fields
+  receiptUrl        String?
+  notes             String?
+  adminId           String?
+  adminNotes        String?
+  approvedAt        DateTime?
+  rejectedAt        DateTime?
+
+  idempotencyKey    String?  @unique // Prevent duplicate processing
+  metadata          String?  // JSON blob for extra data
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  subscriptions     Subscription[]
+  auditLogs         AuditLog[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([txRef])
+  @@index([flutterwaveId])
+  @@index([idempotencyKey])
+  @@map("transactions")
+}
+
+/// Active and historical subscriptions.
+model Subscription {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  transactionId String?
+  transaction   Transaction? @relation(fields: [transactionId], references: [id])
+  planId        String   // monthly | quarterly | yearly | vip
+  status        String   @default("active") // active | expired | cancelled | suspended
+  startAt       DateTime
+  endAt         DateTime
+  autoRenew     Boolean  @default(false)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([endAt])
+  @@map("subscriptions")
+}
+
+/// Flutterwave Virtual Accounts assigned to users for bank transfers.
+model VirtualAccount {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  orderRef        String   @unique // Flutterwave order reference
+  flwRef          String?  // Flutterwave reference
+  accountNumber   String
+  bankName        String
+  amount          Float?
+  status          String   @default("active") // active | assigned | paid | expired
+  flutterwaveResponse String? // Full JSON from Flutterwave
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orderRef])
+  @@map("virtual_accounts")
+}
+
+/// Manual bank transfer payment requests (admin review required).
+model PaymentRequest {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  amount          Float
+  currency        String   @default("NGN")
+  planId          String
+  referenceCode   String   @unique
+  receiptUrl      String?
+  notes           String?
+  status          String   @default("pending") // pending | approved | rejected | info_requested
+  adminId         String?
+  adminNotes      String?
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("payment_requests")
+}
+
+/// Immutable audit log for every payment event.
+model AuditLog {
+  id              String   @id @default(uuid())
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id])
+  transactionId   String?
+  transaction     Transaction? @relation(fields: [transactionId], references: [id])
+  eventType       String   // payment_initiated | payment_verified | payment_failed |
+                           // webhook_received | webhook_verified | webhook_failed |
+                           // admin_approved | admin_rejected | subscription_activated |
+                           // subscription_expired | subscription_cancelled |
+                           // subscription_suspended | refund_detected | fraud_flagged
+  details         String?  // JSON with event-specific details
+  ipAddress       String?
+  userAgent       String?
+  severity        String   @default("info") // info | warning | error | critical
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([transactionId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+/// Deduplication ledger for Flutterwave webhook events.
+model WebhookEvent {
+  id              String   @id @default(uuid())
+  eventId         String   @unique // Flutterwave event ID (flw_ref or txId)
+  eventType       String
+  status          String   // received | processing | processed | failed
+  signatureValid  Boolean
+  rawBody         String   // Full raw JSON
+  processingResult String? // Result of processing
+  ipAddress       String?
+
+  createdAt       DateTime @default(now())
+
+  @@index([eventId])
+  @@index([eventType])
+  @@map("webhook_events")
+}
+
+/// In-app notifications for users.
+model Notification {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  type            String   // payment_success | payment_failed | premium_activated |
+                           // premium_expiring | admin_action | system
+  title           String
+  message         String
+  link            String?
+  read            Boolean  @default(false)
+
+  createdAt       DateTime @default(now())
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+

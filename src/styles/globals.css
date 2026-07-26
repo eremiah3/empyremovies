@@ -1,0 +1,284 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Inter+Tight:wght@500;600;700;800&display=swap');
+@import "tailwindcss";
+
+/* ─── Tailwind v4 Theme Configuration ──────────────────── */
+/* @theme is a Tailwind CSS v4 directive — valid in Tailwind v4 context */
+@theme {
+  --font-display: 'Inter Tight', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+
+  /* ─── Color Tokens ───────────────────────────────────── */
+  /* Netflix-red / gold premium dark theme. Every component reads colors
+     through these semantic tokens (bg-accent, text-premium-light, etc.)
+     rather than hardcoded hex, so this block is the single place the
+     app's entire palette lives. */
+  --color-glass-base: rgba(8, 8, 8, 0.78);
+  --color-glass-surface: rgba(24, 24, 24, 0.7);
+  --color-glass-elevated: rgba(40, 40, 40, 0.6);
+  --color-glass-border: rgba(255, 255, 255, 0.08);
+  --color-glass-border-hover: rgba(255, 255, 255, 0.16);
+  --color-glass-border-accent: rgba(229, 9, 20, 0.35);
+
+  --color-accent: #E50914;
+  --color-accent-hover: #B20710;
+  --color-accent-light: #FF6B6B;
+  --color-accent-muted: #F4424C;
+
+  --color-premium: #FFD54A;
+  --color-premium-light: #FFE08A;
+  --color-premium-dark: #92650A;
+
+  --color-surface-dark: #080808;
+  --color-surface-secondary: #111111;
+  --color-surface-card: #181818;
+  --color-surface-overlay: rgba(0, 0, 0, 0.75);
+
+  --color-success: #22C55E;
+
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #A8A8A8;
+  --color-text-muted: #707070;
+  --color-text-inverse: #0A0A0A;
+  --color-text-accent: #FF6B6B;
+
+  /* Light mode colors */
+  --color-light-glass-base: rgba(255, 255, 255, 0.75);
+  --color-light-glass-surface: rgba(241, 241, 241, 0.7);
+  --color-light-glass-elevated: rgba(226, 226, 226, 0.6);
+  --color-light-glass-border: rgba(0, 0, 0, 0.06);
+  --color-light-glass-border-hover: rgba(0, 0, 0, 0.12);
+  --color-light-surface-dark: #FAFAFA;
+  --color-light-surface-secondary: #F0F0F0;
+  --color-light-surface-card: #FFFFFF;
+  --color-light-surface-overlay: rgba(0, 0, 0, 0.3);
+  --color-light-text-primary: #0A0A0A;
+  --color-light-text-secondary: #4B4B4B;
+  --color-light-text-muted: #8A8A8A;
+  --color-light-text-inverse: #FFFFFF;
+  /* accent-light/premium-light are pale colors meant to pop on a dark
+     canvas (badge chips, star ratings). On a light background the same
+     pale values nearly disappear, so light mode swaps in darker,
+     higher-contrast variants instead. */
+  --color-light-accent-light: #B20710;
+  --color-light-premium-light: #92650A;
+  --color-light-text-accent: #B20710;
+
+  /* ─── Typography Scale ─── */
+  --text-display-2xl: 4.5rem;
+  --text-display-2xl--line-height: 1;
+  --text-display-2xl--letter-spacing: -0.02em;
+  --text-display-2xl--font-weight: 700;
+  --text-display-xl: 3.75rem;
+  --text-display-xl--line-height: 1.05;
+  --text-display-xl--letter-spacing: -0.02em;
+  --text-display-xl--font-weight: 700;
+  --text-display-lg: 3rem;
+  --text-display-lg--line-height: 1.1;
+  --text-display-lg--letter-spacing: -0.01em;
+  --text-display-lg--font-weight: 600;
+  --text-display-md: 2.25rem;
+  --text-display-md--line-height: 1.15;
+  --text-display-md--letter-spacing: -0.01em;
+  --text-display-md--font-weight: 600;
+  --text-display-sm: 1.875rem;
+  --text-display-sm--line-height: 1.2;
+  --text-display-sm--letter-spacing: -0.005em;
+  --text-display-sm--font-weight: 600;
+  --text-body-xl: 1.25rem;
+  --text-body-xl--line-height: 1.6;
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.5;
+  --text-body-xs: 0.75rem;
+  --text-body-xs--line-height: 1.5;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+  --text-caption--letter-spacing: 0.02em;
+  --text-caption--font-weight: 500;
+  --text-overline: 0.75rem;
+  --text-overline--line-height: 1.25;
+  --text-overline--letter-spacing: 0.08em;
+  --text-overline--font-weight: 600;
+  --text-overline--text-transform: uppercase;
+
+  /* ─── Custom Animations ─── */
+  --animate-shimmer: shimmer 1.5s ease-in-out infinite;
+  --animate-fade-in: fadeIn 0.3s ease-out;
+  --animate-slide-up: slideUp 0.3s ease-out;
+  --animate-scale-in: scaleIn 0.2s ease-out;
+  --animate-glass-enter: glassEnter 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* ─── Radius / Shadow / Motion / Blur / Spacing ───────── */
+  /* Every rounded-glass*, shadow-glass*, duration-*, ease-glass/cinematic,
+     backdrop-blur-glass*, p-glass-inset*, and gap-card-gap utility used
+     throughout the app reads from these — previously undefined, so all
+     of the above were silently rendering as no-ops (sharp corners, no
+     shadow, default 150ms transitions) everywhere. */
+  --radius-glass: 0.75rem;
+  --radius-glass-lg: 1rem;
+  --radius-glass-xl: 1.25rem;
+
+  --shadow-glass-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-glass: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-glass-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-glass-xl: 0 24px 60px rgba(0, 0, 0, 0.6);
+
+  --duration-fast: 150ms;
+  --duration-normal: 250ms;
+  --duration-cinematic: 600ms;
+
+  --ease-glass: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-cinematic: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --blur-glass: 16px;
+  --blur-glass-heavy: 24px;
+
+  --spacing-glass-inset-sm: 1rem;
+  --spacing-glass-inset: 1.5rem;
+  --spacing-glass-inset-lg: 2rem;
+  --spacing-card-gap: 0.75rem;
+}
+
+/* ─── Keyframes ─── */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes glassEnter {
+  from { opacity: 0; transform: translateY(24px) scale(0.97); backdrop-filter: blur(0px); }
+  to { opacity: 1; transform: translateY(0) scale(1); backdrop-filter: blur(16px); }
+}
+
+/* ─── Base Styles ─── */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  }
+
+  :root.light {
+    scrollbar-color: rgba(10, 10, 10, 0.2) transparent;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: var(--color-surface-dark);
+    color: var(--color-text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  :root.light {
+    --color-glass-base: var(--color-light-glass-base);
+    --color-glass-surface: var(--color-light-glass-surface);
+    --color-glass-elevated: var(--color-light-glass-elevated);
+    --color-glass-border: var(--color-light-glass-border);
+    --color-glass-border-hover: var(--color-light-glass-border-hover);
+    --color-surface-dark: var(--color-light-surface-dark);
+    --color-surface-secondary: var(--color-light-surface-secondary);
+    --color-surface-card: var(--color-light-surface-card);
+    --color-surface-overlay: var(--color-light-surface-overlay);
+    --color-text-primary: var(--color-light-text-primary);
+    --color-text-secondary: var(--color-light-text-secondary);
+    --color-text-muted: var(--color-light-text-muted);
+    --color-text-inverse: var(--color-light-text-inverse);
+    --color-accent-light: var(--color-light-accent-light);
+    --color-premium-light: var(--color-light-premium-light);
+    --color-text-accent: var(--color-light-text-accent);
+  }
+
+  :root.light body, body.light {
+    background-color: var(--color-surface-dark);
+    color: var(--color-text-primary);
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+
+  :root.light ::-webkit-scrollbar-thumb { background: rgba(10, 10, 10, 0.2); }
+  :root.light ::-webkit-scrollbar-thumb:hover { background: rgba(10, 10, 10, 0.35); }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* ─── Utility Classes ─── */
+@layer utilities {
+  .text-gradient {
+    background: linear-gradient(135deg, var(--color-accent-light), var(--color-accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .premium-gradient {
+    background: linear-gradient(135deg, var(--color-premium-light), var(--color-premium));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .glass {
+    background: var(--color-glass-surface);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--color-glass-border);
+  }
+
+  .glass-heavy {
+    background: var(--color-glass-base);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--color-glass-border);
+  }
+
+  .line-clamp-1 {
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-clamp: 1;
+  }
+  .line-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-clamp: 2;
+  }
+  .line-clamp-3 {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-clamp: 3;
+  }
+
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+}
