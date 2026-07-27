@@ -40,35 +40,51 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
 
   return (
     <div className="min-h-screen flex bg-surface-dark">
-      {/* Poster collage — the "unlike every other login page" half */}
-      <div className="hidden lg:block lg:w-[46%] relative overflow-hidden bg-surface-dark">
-        <div className="absolute inset-0 grid grid-cols-4 gap-3 p-8 -rotate-6 scale-125">
-          {posters.map((url, i) => (
-            <div
-              key={url}
-              className={cn(
-                'rounded-glass-lg overflow-hidden shadow-glass-lg aspect-[2/3] bg-surface-card',
-                i % 2 === 0 ? 'translate-y-6' : '-translate-y-6',
-              )}
-            >
-              <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
-            </div>
-          ))}
+      {/* Poster collage — full desktop side + mobile backdrop */}
+      <div className="relative overflow-hidden bg-surface-dark lg:w-[46%]">
+        {/* Mobile/tablet: fixed background collage (behind the form panel) */}
+        <div className="lg:hidden fixed inset-0 overflow-hidden">
+          <div className="absolute inset-0 flex flex-wrap gap-1 p-2 opacity-[0.12] scale-110">
+            {posters.slice(0, 12).map((url) => (
+              <div key={url} className="w-[calc(25%-0.25rem)] aspect-[2/3] rounded-md overflow-hidden">
+                <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
+              </div>
+            ))}
+          </div>
+          <div className="absolute inset-0 bg-gradient-to-b from-surface-dark/70 via-surface-dark/60 to-surface-dark" />
+          <div className="absolute inset-0 bg-gradient-to-br from-accent/10 via-transparent to-premium/5" />
         </div>
-        <div className="absolute inset-0 bg-gradient-to-r from-surface-dark/15 via-surface-dark/35 to-surface-dark/95" />
-        <div className="absolute inset-0 bg-gradient-to-t from-surface-dark via-surface-dark/10 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-br from-accent/15 via-transparent to-premium/10" />
 
-        <div className="relative z-10 h-full flex flex-col justify-end p-12">
-          <Link to={ROUTES.HOME} className="inline-block mb-4">
-            <span className="text-display-xl font-display font-bold text-gradient leading-none">
-              {APP_NAME}
-            </span>
-          </Link>
-          <p className="text-body-lg text-text-secondary max-w-sm leading-relaxed">
-            Unlimited movies and TV shows, curated Premium titles, and everything else
-            a streaming platform should be.
-          </p>
+        {/* Desktop: visible poster collage panel */}
+        <div className="hidden lg:block h-full min-h-screen">
+          <div className="absolute inset-0 grid grid-cols-4 gap-3 p-8 -rotate-6 scale-125">
+            {posters.map((url, i) => (
+              <div
+                key={url}
+                className={cn(
+                  'rounded-glass-lg overflow-hidden shadow-glass-lg aspect-[2/3] bg-surface-card',
+                  i % 2 === 0 ? 'translate-y-6' : '-translate-y-6',
+                )}
+              >
+                <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
+              </div>
+            ))}
+          </div>
+          <div className="absolute inset-0 bg-gradient-to-r from-surface-dark/15 via-surface-dark/35 to-surface-dark/95" />
+          <div className="absolute inset-0 bg-gradient-to-t from-surface-dark via-surface-dark/10 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-br from-accent/15 via-transparent to-premium/10" />
+
+          <div className="relative z-10 h-full min-h-screen flex flex-col justify-end p-12">
+            <Link to={ROUTES.HOME} className="inline-block mb-4">
+              <span className="text-display-xl font-display font-bold text-gradient leading-none">
+                {APP_NAME}
+              </span>
+            </Link>
+            <p className="text-body-lg text-text-secondary max-w-sm leading-relaxed">
+              Unlimited movies and TV shows, curated Premium titles, and everything else
+              a streaming platform should be.
+            </p>
+          </div>
         </div>
       </div>
 
