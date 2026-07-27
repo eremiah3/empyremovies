@@ -42,19 +42,18 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
     <div className="min-h-screen flex bg-surface-dark relative">
       {/* ─── Mobile/Tablet: Full-screen poster background ─── */}
       <div className="lg:hidden fixed inset-0 z-0 overflow-hidden">
-        {/* Poster grid */}
+        {/* Poster grid - visible but subtle */}
         {posters.length > 0 && (
-          <div className="absolute inset-0 grid grid-cols-4 gap-0.5 p-1 opacity-[0.08]">
+          <div className="absolute inset-0 grid grid-cols-4 gap-1 p-2 opacity-[0.35]">
             {posters.map((url) => (
-              <div key={url} className="aspect-[2/3] overflow-hidden rounded-sm">
+              <div key={url} className="aspect-[2/3] overflow-hidden rounded-md">
                 <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
               </div>
             ))}
           </div>
         )}
-        {/* Dark gradient overlay - darker at bottom for form readability */}
-        <div className="absolute inset-0 bg-gradient-to-b from-surface-dark/85 via-surface-dark/75 to-surface-dark/95" />
-        <div className="absolute inset-0 bg-gradient-to-br from-accent/8 via-transparent to-premium/5" />
+        {/* Dark gradient overlay - keeps form readable */}
+        <div className="absolute inset-0 bg-gradient-to-b from-surface-dark/80 via-surface-dark/70 to-surface-dark/95" />
       </div>
 
       {/* ─── Desktop: Poster collage panel (46% left side) ─── */}

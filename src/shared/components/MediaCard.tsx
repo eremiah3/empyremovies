@@ -68,15 +68,6 @@ export function MediaCard({ item, mediaType, showPremiumBadge = true }: MediaCar
           ★ {rating}
         </div>
 
-        {/* Premium label overlay */}
-        {isPremium && (
-          <div className="absolute top-9 left-1.5 z-10">
-            <span className="text-body-xs font-bold text-premium-light drop-shadow-lg">
-              PREMIUM
-            </span>
-          </div>
-        )}
-
         {/* Lock icon for premium items */}
         {isPremium && (
           <div className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-premium/90 backdrop-blur-sm flex items-center justify-center shadow-lg z-10 border border-premium-light/30">
