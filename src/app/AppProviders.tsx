@@ -6,7 +6,7 @@ import { usePremiumStore } from '@/features/premium/store/premiumStore';
 import { checkAndExpireSubscription } from '@/features/payments/services/subscriptionService';
 import { syncUserProfile } from '@/features/auth/services/userSyncService';
 import { auth } from '@/shared/services/firebase';
-import { onAuthStateChanged, getRedirectResult, GoogleAuthProvider } from 'firebase/auth';
+import { onAuthStateChanged, getRedirectResult } from 'firebase/auth';
 import type { UserDocument } from '@/shared/types/common';
 
 function mapUserDocumentToAuthUser(doc: UserDocument): AuthUser {
