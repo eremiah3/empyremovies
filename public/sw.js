@@ -35,9 +35,67 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Fetch: serve shell from cache, network for everything else
+// ─── Known Ad Network Domains ─────────────────────────────
+
+const AD_DOMAINS = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'googletagmanager.com',
+  'adservice.google.com',
+  'pagead2.googlesyndication.com',
+  'adserver.com',
+  'adnxs.com',
+  'rubiconproject.com',
+  'openx.net',
+  'pubmatic.com',
+  'criteo.com',
+  'criteo.net',
+  'casalemedia.com',
+  'moatads.com',
+  'adsrvr.org',
+  'adsafeprotected.com',
+  'adform.com',
+  'adzerk.net',
+  'bidswitch.net',
+  'popads.net',
+  'popadscdn.net',
+  'propellerads.com',
+  'propellerclick.com',
+  'adsterra.com',
+  'adsterracdn.com',
+  'trafficfactory.biz',
+  'clickadu.com',
+  'cpalead.com',
+  'outbrain.com',
+  'taboola.com',
+  'taboolanews.com',
+  'scorecardresearch.com',
+  'quantserve.com',
+  'media.net',
+  'yieldmanager.com',
+  'yieldmo.com',
+];
+
+function isAdDomain(url) {
+  try {
+    const hostname = new URL(url).hostname;
+    return AD_DOMAINS.some((adDomain) => hostname.includes(adDomain) || hostname.endsWith('.' + adDomain));
+  } catch {
+    return false;
+  }
+}
+
+// Fetch: block ads, serve shell from cache, network for everything else
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+
+  // Block known ad domains
+  if (isAdDomain(event.request.url)) {
+    event.respondWith(new Response('', { status: 204 }));
+    return;
+  }
+
   if (!event.request.url.startsWith(self.location.origin)) return;
 
   const url = new URL(event.request.url);

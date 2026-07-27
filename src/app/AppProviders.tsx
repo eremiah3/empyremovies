@@ -7,6 +7,7 @@ import { checkAndExpireSubscription } from '@/features/payments/services/subscri
 import { syncUserProfile } from '@/features/auth/services/userSyncService';
 import { auth } from '@/shared/services/firebase';
 import { onAuthStateChanged, getRedirectResult } from 'firebase/auth';
+import { startPlatformAdBlocker, injectCSP } from '@/shared/services/adblockService';
 import type { UserDocument } from '@/shared/types/common';
 
 function mapUserDocumentToAuthUser(doc: UserDocument): AuthUser {
@@ -59,6 +60,10 @@ function AuthListener({ children }: { children: ReactNode }) {
   const { setUser, setInitialized, setFirestoreSyncError, logout } = useAuthStore();
 
   useEffect(() => {
+    // Start platform-wide ad blocker
+    const stopAdBlocker = startPlatformAdBlocker();
+    injectCSP();
+
     // Handle redirect result for Google sign-in (used when popup is blocked on mobile)
     getRedirectResult(auth).then((result) => {
       if (result?.user) {
@@ -103,7 +108,10 @@ function AuthListener({ children }: { children: ReactNode }) {
       setInitialized(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      stopAdBlocker();
+    };
   }, [setUser, setInitialized, setFirestoreSyncError, logout]);
 
   return <>{children}</>;
@@ -124,3 +132,4 @@ export function AppProviders({ children }: AppProvidersProps) {
     </BrowserRouter>
   );
 }
+
