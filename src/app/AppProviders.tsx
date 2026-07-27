@@ -6,7 +6,7 @@ import { usePremiumStore } from '@/features/premium/store/premiumStore';
 import { checkAndExpireSubscription } from '@/features/payments/services/subscriptionService';
 import { syncUserProfile } from '@/features/auth/services/userSyncService';
 import { auth } from '@/shared/services/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, getRedirectResult, GoogleAuthProvider } from 'firebase/auth';
 import type { UserDocument } from '@/shared/types/common';
 
 function mapUserDocumentToAuthUser(doc: UserDocument): AuthUser {
@@ -59,6 +59,16 @@ function AuthListener({ children }: { children: ReactNode }) {
   const { setUser, setInitialized, setFirestoreSyncError, logout } = useAuthStore();
 
   useEffect(() => {
+    // Handle redirect result for Google sign-in (used when popup is blocked on mobile)
+    getRedirectResult(auth).then((result) => {
+      if (result?.user) {
+        console.log('[AuthListener] Redirect sign-in successful for', result.user.email);
+      }
+    }).catch((err) => {
+      // Only log, don't surface to user — onAuthStateChanged handles the user session
+      console.log('[AuthListener] Redirect result handled', err?.code || 'unknown');
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         try {

@@ -176,7 +176,7 @@ export function InlinePlayer({
 
       <div
         ref={containerRef}
-        className="relative w-full aspect-video rounded-glass-xl overflow-hidden group"
+        className="relative w-full h-56 min-[400px]:h-64 sm:h-72 md:h-96 lg:h-auto lg:aspect-video rounded-glass-xl overflow-hidden group"
       >
         {/* Glassmorphism backdrop */}
         <div className="absolute inset-0 bg-glass-base backdrop-blur-glass-heavy border border-glass-border rounded-glass-xl" />

@@ -67,13 +67,26 @@ export default function LoginPage() {
 
     try {
       const { auth } = await import('@/shared/services/firebase');
-      const { signInWithPopup, GoogleAuthProvider } = await import('firebase/auth');
+      const { signInWithPopup, signInWithRedirect, GoogleAuthProvider } = await import('firebase/auth');
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+
+      // Try popup first (works on desktop), fall back to redirect for mobile/Safari
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (popupErr) {
+        const popupMsg = popupErr instanceof Error ? popupErr.message : '';
+        // Popup blocked or unavailable on mobile — use redirect instead
+        if (popupMsg.includes('popup-blocked') || popupMsg.includes('popup closed') ||
+            popupMsg.includes('auth/popup-blocked') || popupMsg.includes('auth/popup-closed-by-user')) {
+          await signInWithRedirect(auth, provider);
+          return; // Page will redirect, nothing more to do here
+        }
+        throw popupErr; // Re-throw unexpected errors
+      }
       // See note above — GuestGuard handles the redirect once auth state updates.
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Google login failed';
-      if (!message.includes('popup-closed')) {
+      if (!message.includes('popup-closed') && !message.includes('redirect')) {
         setError('Google login failed. Please try again.');
       }
     } finally {

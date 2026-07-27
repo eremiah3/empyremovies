@@ -11,7 +11,7 @@ interface FirebaseAuthUserLike {
   providerData: Array<{ providerId: string }>;
 }
 
-const SYNC_TIMEOUT_MS = 6000;
+const SYNC_TIMEOUT_MS = 15000;
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([
