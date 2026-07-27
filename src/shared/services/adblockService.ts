@@ -108,16 +108,21 @@ export const AD_DOMAINS = [
 // ─── CSP Directive Builder ────────────────────────────────
 
 /**
- * Builds a strict Content Security Policy that blocks known ad networks
- * while allowing our legitimate content sources.
+ * Builds a Content Security Policy that blocks known ad networks
+ * while allowing our legitimate content sources AND Google OAuth (for sign-in).
+ *
+ * IMPORTANT: Google OAuth requires:
+ *   - connect-src: https://accounts.google.com, https://apis.google.com
+ *   - frame-src:   https://accounts.google.com (for the OAuth popup/redirect)
+ *   - script-src:  https://apis.google.com (for Google API)
  */
 export function buildAdBlockCSP(): string {
   const directives = [
     // Default: allow nothing that isn't explicitly listed
     "default-src 'self'",
 
-    // Scripts: only from our origin and the Videasy player
-    "script-src 'self' 'unsafe-inline' https://player.videasy.net",
+    // Scripts: only from our origin, Videasy, and Google OAuth
+    "script-src 'self' 'unsafe-inline' https://player.videasy.net https://apis.google.com",
 
     // Styles: self + inline (needed by Videasy and our glass UI)
     "style-src 'self' 'unsafe-inline' https://player.videasy.net",
@@ -131,11 +136,11 @@ export function buildAdBlockCSP(): string {
     // Media: Videasy + our stream endpoints
     "media-src 'self' blob: https://player.videasy.net https://*.videasy.net",
 
-    // Connections: limit what can be fetched via XHR/fetch
-    "connect-src 'self' https://api.themoviedb.org https://player.videasy.net https://*.videasy.net wss://*.videasy.net https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://*.firebaseio.com",
+    // Connections: allow our services + Google OAuth + Firebase
+    "connect-src 'self' https://api.themoviedb.org https://player.videasy.net https://*.videasy.net wss://*.videasy.net https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://*.firebaseio.com https://accounts.google.com https://apis.google.com https://oauth2.googleapis.com",
 
-    // Frames: only Videasy
-    `frame-src 'self' https://player.videasy.net`,
+    // Frames: Videasy + Google OAuth (needed for Google sign-in popup/redirect)
+    "frame-src 'self' https://player.videasy.net https://accounts.google.com",
 
     // Frame ancestors: don't let our site be framed elsewhere
     "frame-ancestors 'self'",
@@ -152,11 +157,6 @@ export function buildAdBlockCSP(): string {
     // Workers
     "worker-src 'self' blob:",
   ];
-
-  // Block known ad domains in the CSP
-  const blockedDomains = AD_DOMAINS.map((d) => `https://${d}`).join(' ');
-  // We add them to the default-src 'none' list effectively — CSP doesn't have a "block" directive,
-  // so we just don't include them in any allowlist. The strict `default-src 'self'` handles it.
 
   return directives.join('; ');
 }

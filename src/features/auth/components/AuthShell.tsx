@@ -26,7 +26,7 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
         const urls = data.results
           .map((item) => getPosterUrl(item.poster_path, 'large'))
           .filter((url): url is string => !!url)
-          .slice(0, 8);
+          .slice(0, 12);
         setPosters(urls);
       })
       .catch(() => {
@@ -39,60 +39,59 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
   }, []);
 
   return (
-    <div className="min-h-screen flex bg-surface-dark">
-      {/* Poster collage — full desktop side + mobile backdrop */}
-      <div className="relative overflow-hidden bg-surface-dark lg:w-[46%]">
-        {/* Mobile/tablet: fixed background collage (behind the form panel) */}
-        <div className="lg:hidden fixed inset-0 overflow-hidden">
-          <div className="absolute inset-0 flex flex-wrap gap-1 p-2 opacity-[0.12] scale-110">
-            {posters.slice(0, 12).map((url) => (
-              <div key={url} className="w-[calc(25%-0.25rem)] aspect-[2/3] rounded-md overflow-hidden">
+    <div className="min-h-screen flex bg-surface-dark relative">
+      {/* ─── Mobile/Tablet: Full-screen poster background ─── */}
+      <div className="lg:hidden fixed inset-0 z-0 overflow-hidden">
+        {/* Poster grid */}
+        {posters.length > 0 && (
+          <div className="absolute inset-0 grid grid-cols-4 gap-0.5 p-1 opacity-[0.08]">
+            {posters.map((url) => (
+              <div key={url} className="aspect-[2/3] overflow-hidden rounded-sm">
                 <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
               </div>
             ))}
           </div>
-          <div className="absolute inset-0 bg-gradient-to-b from-surface-dark/70 via-surface-dark/60 to-surface-dark" />
-          <div className="absolute inset-0 bg-gradient-to-br from-accent/10 via-transparent to-premium/5" />
+        )}
+        {/* Dark gradient overlay - darker at bottom for form readability */}
+        <div className="absolute inset-0 bg-gradient-to-b from-surface-dark/85 via-surface-dark/75 to-surface-dark/95" />
+        <div className="absolute inset-0 bg-gradient-to-br from-accent/8 via-transparent to-premium/5" />
+      </div>
+
+      {/* ─── Desktop: Poster collage panel (46% left side) ─── */}
+      <div className="hidden lg:block lg:w-[46%] relative overflow-hidden bg-surface-dark">
+        <div className="absolute inset-0 grid grid-cols-4 gap-3 p-8 -rotate-6 scale-125">
+          {posters.map((url, i) => (
+            <div
+              key={url}
+              className={cn(
+                'rounded-glass-lg overflow-hidden shadow-glass-lg aspect-[2/3] bg-surface-card',
+                i % 2 === 0 ? 'translate-y-6' : '-translate-y-6',
+              )}
+            >
+              <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
+            </div>
+          ))}
         </div>
+        <div className="absolute inset-0 bg-gradient-to-r from-surface-dark/15 via-surface-dark/35 to-surface-dark/95" />
+        <div className="absolute inset-0 bg-gradient-to-t from-surface-dark via-surface-dark/10 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-br from-accent/15 via-transparent to-premium/10" />
 
-        {/* Desktop: visible poster collage panel */}
-        <div className="hidden lg:block h-full min-h-screen">
-          <div className="absolute inset-0 grid grid-cols-4 gap-3 p-8 -rotate-6 scale-125">
-            {posters.map((url, i) => (
-              <div
-                key={url}
-                className={cn(
-                  'rounded-glass-lg overflow-hidden shadow-glass-lg aspect-[2/3] bg-surface-card',
-                  i % 2 === 0 ? 'translate-y-6' : '-translate-y-6',
-                )}
-              >
-                <img src={url} alt="" aria-hidden="true" className="w-full h-full object-cover" />
-              </div>
-            ))}
-          </div>
-          <div className="absolute inset-0 bg-gradient-to-r from-surface-dark/15 via-surface-dark/35 to-surface-dark/95" />
-          <div className="absolute inset-0 bg-gradient-to-t from-surface-dark via-surface-dark/10 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-br from-accent/15 via-transparent to-premium/10" />
-
-          <div className="relative z-10 h-full min-h-screen flex flex-col justify-end p-12">
-            <Link to={ROUTES.HOME} className="inline-block mb-4">
-              <span className="text-display-xl font-display font-bold text-gradient leading-none">
-                {APP_NAME}
-              </span>
-            </Link>
-            <p className="text-body-lg text-text-secondary max-w-sm leading-relaxed">
-              Unlimited movies and TV shows, curated Premium titles, and everything else
-              a streaming platform should be.
-            </p>
-          </div>
+        <div className="relative z-10 h-full min-h-screen flex flex-col justify-end p-12">
+          <Link to={ROUTES.HOME} className="inline-block mb-4">
+            <span className="text-display-xl font-display font-bold text-gradient leading-none">
+              {APP_NAME}
+            </span>
+          </Link>
+          <p className="text-body-lg text-text-secondary max-w-sm leading-relaxed">
+            Unlimited movies and TV shows, curated Premium titles, and everything else
+            a streaming platform should be.
+          </p>
         </div>
       </div>
 
-      {/* Form panel */}
-      <div className="flex-1 relative flex items-center justify-center p-4 sm:p-8">
-        <div className="lg:hidden absolute inset-0 bg-gradient-to-br from-accent/15 via-surface-dark to-premium/10" />
-
-        <div className="relative z-10 w-full max-w-md animate-glass-enter">
+      {/* ─── Form Panel ─── */}
+      <div className="flex-1 relative z-10 flex items-center justify-center p-4 sm:p-8">
+        <div className="w-full max-w-md animate-glass-enter">
           <div className="lg:hidden text-center mb-6">
             <Link to={ROUTES.HOME} className="inline-block">
               <span className="text-display-md font-display font-bold text-gradient">
@@ -118,3 +117,4 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
     </div>
   );
 }
+
