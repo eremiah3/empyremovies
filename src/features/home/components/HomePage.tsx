@@ -3,10 +3,8 @@ import { HeroCarousel, HeroCarouselSkeleton } from '@/features/home/components/H
 import { ContentRow } from '@/features/home/components/ContentRow';
 import { GenreChipsRow } from '@/features/home/components/GenreChipsRow';
 import { ContinueWatchingRow } from '@/features/continue-watching/components/ContinueWatchingRow';
-import { useAuthStore } from '@/features/auth/store/authStore';
 
 export default function HomePage() {
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const {
     trending,
     popularMovies,
@@ -46,7 +44,7 @@ export default function HomePage() {
 
       {/* Content Sections */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
-        {isAuthenticated && <ContinueWatchingRow />}
+        <ContinueWatchingRow />
 
         {/* Trending */}
         <ContentRow

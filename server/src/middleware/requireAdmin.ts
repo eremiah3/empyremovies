@@ -32,6 +32,17 @@ export async function requireAdmin(
       return;
     }
 
+    // Belt-and-suspenders: `authenticate` already rejects deleted/blocked
+    // accounts, but this route may be reused independently in the future,
+    // so don't rely solely on ordering.
+    if (dbUser.deletedAt || dbUser.blocked) {
+      res.status(403).json({
+        error: 'Forbidden',
+        message: 'Admin access required',
+      });
+      return;
+    }
+
     // Attach the DB user info for admin routes
     (req as any).adminUser = dbUser;
     next();

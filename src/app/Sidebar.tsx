@@ -4,6 +4,7 @@ import { useAuthStore } from '@/features/auth/store/authStore';
 import { ROUTES } from '@/shared/constants/routes';
 import { Button } from '@/shared/components/Button';
 import { InstallButton } from '@/shared/components/InstallButton';
+import { TokenBalance } from '@/features/tokens/components/TokenBalance';
 import { cn } from '@/shared/utils/cn';
 
 interface NavItem {
@@ -250,6 +251,9 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
 
           {/* Install App Button */}
           <InstallButton />
+
+          {/* Token Balance */}
+          <TokenBalance />
 
           {isAdmin && (
             <>

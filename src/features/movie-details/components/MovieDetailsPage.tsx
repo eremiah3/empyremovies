@@ -3,9 +3,6 @@ import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { useMovieDetails } from '@/features/movie-details/hooks/useMovieDetails';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getFallbackBackdrop, getFallbackPoster } from '@/shared/utils/imageHelpers';
 import { formatRuntime, formatDate, formatVoteAverage } from '@/shared/utils/formatters';
-import { usePremiumStore } from '@/features/premium/store/premiumStore';
-import { shouldHavePremiumAccess } from '@/features/premium/services/earlyAccessService';
-import { PremiumGate } from '@/features/premium/components/PremiumGate';
 import { InlinePlayer } from '@/features/streaming/components/InlinePlayer';
 // import { DownloadButton } from '@/features/streaming/components/DownloadButton';
 import { Button } from '@/shared/components/Button';
@@ -20,12 +17,10 @@ export default function MovieDetailsPage() {
   const [searchParams] = useSearchParams();
   const { data: movie, loading, error } = useMovieDetails(id ?? '');
   const user = useAuthStore((state) => state.user);
-  const isPremiumId = usePremiumStore((state) => state.isPremium);
   const { checkItem, addItem, removeItem } = useFavorites();
   const { items: continueWatchingItems } = useContinueWatching();
   const [isFavorite, setIsFavorite] = useState(false);
   const [showPlayer, setShowPlayer] = useState(searchParams.get('play') === '1');
-  const [showPremiumGate, setShowPremiumGate] = useState(false);
   const playerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -79,7 +74,6 @@ export default function MovieDetailsPage() {
 
   const backdropUrl = getBackdropUrl(movie.backdrop_path, 'original');
   const posterUrl = getPosterUrl(movie.poster_path, 'large');
-  const premium = isPremiumId(movie.id, 'movie');
   const resumeEntry = continueWatchingItems.find(
     (item) => item.mediaType === 'movie' && item.mediaId === movie.id,
   );
@@ -97,7 +91,7 @@ export default function MovieDetailsPage() {
         <img
           src={backdropUrl ?? getFallbackBackdrop()}
           alt={movie.title}
-          className="relative w-full h-full object-contain"
+          className="relative w-full h-full object-cover"
           onError={(e) => {
             if (e.currentTarget.src !== getFallbackBackdrop()) {
               e.currentTarget.src = getFallbackBackdrop();
@@ -131,11 +125,6 @@ export default function MovieDetailsPage() {
               <span className="px-2 py-0.5 rounded text-body-xs font-semibold uppercase tracking-wider bg-accent/20 text-accent-light border border-accent/30">
                 Movie
               </span>
-              {premium && (
-                <span className="px-2 py-0.5 rounded text-body-xs font-semibold uppercase tracking-wider bg-premium/20 text-premium-light border border-premium/30">
-                  Premium
-                </span>
-              )}
               {movie.release_date && (
                 <span className="text-body-sm text-text-secondary">
                   {formatDate(movie.release_date)}
@@ -181,15 +170,7 @@ export default function MovieDetailsPage() {
 
             {/* Actions */}
             <div className="flex items-center gap-4 mt-6">
-              <Button variant="primary" size="lg" onClick={() => {
-                // If premium and user doesn't have access, show premium gate
-                const hasAccess = shouldHavePremiumAccess(user?.role, user?.subscriptionStatus);
-                if (premium && !hasAccess) {
-                  setShowPremiumGate(true);
-                } else {
-                  setShowPlayer(true);
-                }
-              }}>
+              <Button variant="primary" size="lg" onClick={() => setShowPlayer(true)}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M8 5v14l11-7z" />
                 </svg>
@@ -204,7 +185,6 @@ export default function MovieDetailsPage() {
                 title={movie.title}
               />
               */}
-
 
               {user && (
                 <button
@@ -272,12 +252,6 @@ export default function MovieDetailsPage() {
             </div>
           </section>
         )}
-
-        {/* Premium Gate Modal for Free Users */}
-        <PremiumGate
-          isOpen={showPremiumGate}
-          onClose={() => setShowPremiumGate(false)}
-        />
 
         {/* Recommendations */}
         {movie.recommendations && movie.recommendations.results.length > 0 && (

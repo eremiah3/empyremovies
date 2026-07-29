@@ -134,9 +134,7 @@ export const usePremiumStore = create<PremiumState>()((set, get) => ({
     }
   },
 
-  isPremium: (tmdbId: number, mediaType: MediaType = 'movie') => {
-    return get().selection.some(
-      (item) => item.tmdbId === tmdbId && item.mediaType === mediaType,
-    );
+  isPremium: (_tmdbId: number, _mediaType: MediaType = 'movie') => {
+    return false; // All content is free — premium locks removed
   },
 }));

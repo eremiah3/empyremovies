@@ -4,9 +4,6 @@ import { useTVDetails } from '@/features/movie-details/hooks/useTVDetails';
 import { useTVSeason } from '@/features/movie-details/hooks/useTVSeason';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getFallbackBackdrop, getFallbackPoster } from '@/shared/utils/imageHelpers';
 import { formatDate, formatVoteAverage } from '@/shared/utils/formatters';
-import { usePremiumStore } from '@/features/premium/store/premiumStore';
-import { shouldHavePremiumAccess } from '@/features/premium/services/earlyAccessService';
-import { PremiumGate } from '@/features/premium/components/PremiumGate';
 import { InlinePlayer } from '@/features/streaming/components/InlinePlayer';
 // import { DownloadButton } from '@/features/streaming/components/DownloadButton';
 import { EpisodeEndOverlay } from '@/features/streaming/components/EpisodeEndOverlay';
@@ -17,7 +14,6 @@ import { GlassPanel } from '@/shared/components/GlassPanel';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { MediaCard } from '@/shared/components/MediaCard';
 import { ROUTES } from '@/shared/constants/routes';
-import { useAuthStore } from '@/features/auth/store/authStore';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
 
 type OverlayState = { mode: 'autoplay' } | { mode: 'season-complete' } | null;
@@ -26,7 +22,6 @@ export default function TVDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { data: show, loading, error } = useTVDetails(id ?? '');
-  const isPremiumId = usePremiumStore((state) => state.isPremium);
   const { items: continueWatchingItems } = useContinueWatching();
 
   const resumeEntry = continueWatchingItems.find(
@@ -40,10 +35,8 @@ export default function TVDetailsPage() {
     Number(searchParams.get('episode')) || resumeEntry?.episode || 1,
   );
   const [showPlayer, setShowPlayer] = useState(searchParams.get('play') === '1');
-  const [showPremiumGate, setShowPremiumGate] = useState(false);
   const [overlay, setOverlay] = useState<OverlayState>(null);
   const playerRef = useRef<HTMLDivElement>(null);
-  const user = useAuthStore((state) => state.user);
 
   const seasonState = useTVSeason(id ?? '', selectedSeason);
 
@@ -81,7 +74,6 @@ export default function TVDetailsPage() {
 
   const backdropUrl = getBackdropUrl(show.backdrop_path, 'original');
   const posterUrl = getPosterUrl(show.poster_path, 'large');
-  const premium = isPremiumId(show.id, 'tv');
 
   const episodes = seasonState.data?.episodes ?? [];
   const currentIndex = episodes.findIndex((e) => e.episode_number === selectedEpisode);
@@ -93,12 +85,6 @@ export default function TVDetailsPage() {
   const canGoPrev = hasPrevInSeason || hasPrevSeason;
 
   function openPlayer(season: number, episode: number) {
-    // If premium and user doesn't have access, show premium gate
-    const hasAccess = shouldHavePremiumAccess(user?.role, user?.subscriptionStatus);
-    if (premium && !hasAccess) {
-      setShowPremiumGate(true);
-      return;
-    }
     setSelectedSeason(season);
     setSelectedEpisode(episode);
     setOverlay(null);
@@ -182,11 +168,6 @@ export default function TVDetailsPage() {
               <span className="px-2 py-0.5 rounded text-body-xs font-semibold uppercase tracking-wider bg-accent/20 text-accent-light border border-accent/30">
                 TV Show
               </span>
-              {premium && (
-                <span className="px-2 py-0.5 rounded text-body-xs font-semibold uppercase tracking-wider bg-premium/20 text-premium-light border border-premium/30">
-                  Premium
-                </span>
-              )}
               {show.first_air_date && (
                 <span className="text-body-sm text-text-secondary">
                   {formatDate(show.first_air_date)}
@@ -394,11 +375,6 @@ export default function TVDetailsPage() {
           </section>
         )}
 
-        {/* Premium Gate Modal for Free Users */}
-        <PremiumGate
-          isOpen={showPremiumGate}
-          onClose={() => setShowPremiumGate(false)}
-        />
 
         {/* Recommendations */}
         {show.recommendations && show.recommendations.results.length > 0 && (

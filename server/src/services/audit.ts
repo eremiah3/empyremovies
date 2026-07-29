@@ -19,7 +19,9 @@ export type AuditEventType =
   | 'fraud_flagged'
   | 'payment_replay_attempt'
   | 'invalid_webhook_signature'
-  | 'transaction_verified';
+  | 'transaction_verified'
+  | 'user_soft_deleted'
+  | 'user_hard_deleted';
 
 export type AuditSeverity = 'info' | 'warning' | 'error' | 'critical';
 

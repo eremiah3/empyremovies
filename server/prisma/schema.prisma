@@ -24,6 +24,7 @@ model User {
 
   blocked            Boolean  @default(false)
   blockedReason      String?
+  deletedAt          DateTime?
 
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -170,7 +171,8 @@ model AuditLog {
                            // webhook_received | webhook_verified | webhook_failed |
                            // admin_approved | admin_rejected | subscription_activated |
                            // subscription_expired | subscription_cancelled |
-                           // subscription_suspended | refund_detected | fraud_flagged
+                           // subscription_suspended | refund_detected | fraud_flagged |
+                           // user_soft_deleted | user_hard_deleted
   details         String?  // JSON with event-specific details
   ipAddress       String?
   userAgent       String?
@@ -203,6 +205,34 @@ model WebhookEvent {
   @@map("webhook_events")
 }
 
+/// Token accounts for watch-to-earn system.
+model TokenAccount {
+  id             String   @id @default(uuid())
+  firebaseUid    String   @unique
+  balance        Int      @default(0)
+  lifetimeEarned Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  transactions   TokenTransaction[]
+
+  @@map("token_accounts")
+}
+
+/// Token earn/redeem transactions.
+model TokenTransaction {
+  id          String   @id @default(uuid())
+  firebaseUid String
+  account     TokenAccount @relation(fields: [firebaseUid], references: [firebaseUid])
+  type        String   // earn | redeem
+  amount      Int      // positive for earn, negative for redeem
+  description String?
+  createdAt   DateTime @default(now())
+
+  @@index([firebaseUid])
+  @@index([firebaseUid, createdAt])
+  @@map("token_transactions")
+}
+
 /// In-app notifications for users.
 model Notification {
   id              String   @id @default(uuid())
@@ -220,4 +250,3 @@ model Notification {
   @@index([userId, read])
   @@map("notifications")
 }
-

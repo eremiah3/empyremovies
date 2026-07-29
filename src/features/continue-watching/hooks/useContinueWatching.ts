@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '@/features/auth/store/authStore';
 import * as continueWatchingService from '@/features/continue-watching/services/firestoreContinueWatching';
+import * as localService from '@/features/continue-watching/services/localStorageContinueWatching';
 import type { ContinueWatchingDocument, MediaType } from '@/shared/types/common';
 
 interface ContinueWatchingState {
@@ -19,23 +20,43 @@ export function useContinueWatching() {
 
   const fetchItems = useCallback(async () => {
     if (!user) {
-      setState({ items: [], loading: false, error: null });
+      // Load from localStorage for unauthenticated users
+      try {
+        const items = await localService.getLocalContinueWatching();
+        setState({ items, loading: false, error: null });
+      } catch (_e) {
+        setState({ items: [], loading: false, error: null });
+      }
       return;
     }
 
     try {
       const items = await continueWatchingService.getContinueWatching(user.uid);
+      // Merge with localStorage items (Firestore takes priority)
+      if (items.length === 0) {
+        const localItems = await localService.getLocalContinueWatching();
+        if (localItems.length > 0) {
+          setState({ items: localItems, loading: false, error: null });
+          return;
+        }
+      }
       setState({ items, loading: false, error: null });
     } catch (err) {
       // Raw Firestore errors (e.g. a missing composite index) are logged
       // for debugging but never shown verbatim — the UI only ever sees a
       // friendly, generic message.
       console.error('[useContinueWatching] fetchItems failed', err);
-      setState({
-        items: [],
-        loading: false,
-        error: "We couldn't load your continue watching list right now.",
-      });
+      // Fallback to localStorage on Firestore error
+      try {
+        const items = await localService.getLocalContinueWatching();
+        setState({ items, loading: false, error: null });
+      } catch (_e) {
+        setState({
+          items: [],
+          loading: false,
+          error: "We couldn't load your continue watching list right now.",
+        });
+      }
     }
   }, [user]);
 
@@ -57,7 +78,23 @@ export function useContinueWatching() {
         duration: number;
       },
     ) => {
-      if (!user) return;
+      // Always save to localStorage
+      try {
+        await localService.upsertLocalContinueWatching(
+          mediaType,
+          mediaId,
+          data,
+        );
+      } catch (_e) {
+        // silently fail
+      }
+
+      if (!user) {
+        // Refresh from localStorage
+        const items = await localService.getLocalContinueWatching();
+        setState((prev) => ({ ...prev, items }));
+        return;
+      }
       try {
         await continueWatchingService.upsertContinueWatching(
           user.uid,
@@ -96,7 +133,7 @@ export function useContinueWatching() {
               ),
           ),
         }));
-      } catch {
+      } catch (_e) {
         // silently fail
       }
     },

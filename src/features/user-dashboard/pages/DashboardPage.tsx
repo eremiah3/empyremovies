@@ -18,6 +18,7 @@ import { cn } from '@/shared/utils/cn';
 import { ROUTES } from '@/shared/constants/routes';
 import { PREMIUM_DURATION_DAYS } from '@/shared/constants/api';
 import { getDaysRemaining } from '@/features/payments/services/subscriptionService';
+import { TokenInfoCard } from '@/features/tokens/components/TokenInfoCard';
 // import type { MediaType } from '@/shared/types/common';
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {
@@ -526,6 +527,11 @@ export default function DashboardPage() {
         )}
 
         <div className="space-y-8">
+          {/* ── Token Earning & Redemption ── */}
+          {user && (
+            <TokenInfoCard />
+          )}
+
           {/* ── 6 Premium Stat Cards ── */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <StatCard

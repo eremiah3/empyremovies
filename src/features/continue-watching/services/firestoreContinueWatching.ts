@@ -7,7 +7,6 @@ import {
   collection,
   query,
   where,
-  orderBy,
   limit,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -16,14 +15,23 @@ import type { ContinueWatchingDocument, MediaType } from '@/shared/types/common'
 const COLLECTION = 'continueWatching';
 
 export async function getContinueWatching(userId: string, maxItems: number = 10): Promise<ContinueWatchingDocument[]> {
+  // Fetch items for this user without server-side orderBy (avoids composite index requirement)
   const q = query(
     collection(db, COLLECTION),
     where('userId', '==', userId),
-    orderBy('updatedAt', 'desc'),
-    limit(maxItems),
+    limit(50),
   );
   const snapshot = await getDocs(q);
-  return snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ContinueWatchingDocument));
+  const items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as ContinueWatchingDocument));
+
+  // Sort by updatedAt descending (client-side) and limit
+  return items
+    .sort((a, b) => {
+      const aTime = a.updatedAt?.toMillis?.() ?? 0;
+      const bTime = b.updatedAt?.toMillis?.() ?? 0;
+      return bTime - aTime;
+    })
+    .slice(0, maxItems);
 }
 
 export async function upsertContinueWatching(

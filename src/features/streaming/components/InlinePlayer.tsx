@@ -2,6 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { getBackdropUrl } from '@/shared/utils/imageHelpers';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
 import { useAuthStore } from '@/features/auth/store/authStore';
+import { useTokensStore, TOKEN_EARN_INTERVAL } from '@/features/tokens/store/tokensStore';
+import { notifyTokensEarned } from '@/features/tokens/components/EarnNotification';
+import { cn } from '@/shared/utils/cn';
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -21,6 +24,11 @@ export interface InlinePlayerProps {
 
 const VIDEASY_BASE = 'https://player.videasy.net';
 
+// How long the "focus pull" transition plays before the cover unmounts
+// and the loading/iframe layer takes over. Keep this in sync with the
+// duration classes below (duration-[420ms]).
+const TRANSITION_MS = 420;
+
 // ─── Component ───────────────────────────────────────────
 
 export function InlinePlayer({
@@ -35,12 +43,43 @@ export function InlinePlayer({
   onEnded,
 }: InlinePlayerProps) {
   const user = useAuthStore((state) => state.user);
-  const { removeItem, updateProgress } = useContinueWatching();
+  const { updateProgress } = useContinueWatching();
+  const reportWatchProgress = useTokensStore((state) => state.reportWatchProgress);
+
+  // hasStarted gates the iframe entirely — nothing is mounted until the
+  // user commits to playing.
+  const [hasStarted, setHasStarted] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false); // drives the focus-pull reveal
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [iframeError, setIframeError] = useState(false);
-  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // ─── Custom fullscreen toggle ─────────────────────────
+
+  const toggleContainerFullscreen = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    if (!document.fullscreenElement) {
+      el.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleChange);
+    return () => document.removeEventListener('fullscreenchange', handleChange);
+  }, []);
+
+  // ─── Accumulate watch time for token earning ──────────
+  const accumulatedWatchRef = useRef(0);
+  const lastReportedRef = useRef(0);
 
   // ─── Build iframe URL ──────────────────────────────────
 
@@ -71,6 +110,68 @@ export function InlinePlayer({
     };
   }, []);
 
+  // ─── Fallback progress tracking ────────────────────────
+  //
+  // The Videasy iframe may send structured postMessage events with
+  // timestamp & duration, but not all embeds do. This interval-based
+  // fallback writes progress every 15 seconds using wall-clock time
+  // so Continue Watching always shows something, and token earning
+  // still works for authenticated users.
+
+  const PLAYBACK_STARTED_REF = useRef(0); // when did the user hit play
+
+  // Mark playback start time once the iframe is visible
+  useEffect(() => {
+    if (hasStarted && PLAYBACK_STARTED_REF.current === 0) {
+      PLAYBACK_STARTED_REF.current = Date.now();
+    }
+  }, [hasStarted]);
+
+  // Polling fallback — saves continue watching progress every 15 s
+  useEffect(() => {
+    if (!hasStarted || !tmdbId) return;
+
+    const fallbackInterval = setInterval(() => {
+      const elapsed = (Date.now() - PLAYBACK_STARTED_REF.current) / 1000; // seconds
+      // Estimate duration as 2h for movies, 45min for TV by default
+      const estimatedDuration = mediaType === 'movie' ? 7200 : 2700;
+      const pct = elapsed / estimatedDuration;
+
+      if (pct > 0.02 && pct < 0.95) {
+        updateProgress(
+          mediaType,
+          tmdbId,
+          {
+            title,
+            progress: elapsed,
+            duration: estimatedDuration,
+            posterPath: posterPath || null,
+            backdropPath: backdropPath || null,
+            season: mediaType === 'tv' ? season : undefined,
+            episode: mediaType === 'tv' ? episode : undefined,
+          },
+        );
+      }
+
+      // Token earning
+      if (user) {
+        const elapsedSinceLast = elapsed - lastReportedRef.current;
+        if (elapsedSinceLast >= TOKEN_EARN_INTERVAL) {
+          accumulatedWatchRef.current += elapsedSinceLast;
+          lastReportedRef.current = elapsed;
+          reportWatchProgress(accumulatedWatchRef.current).then((result) => {
+            accumulatedWatchRef.current = 0;
+            if (result.tokensEarned > 0) {
+              notifyTokensEarned(result.tokensEarned);
+            }
+          });
+        }
+      }
+    }, 15000);
+
+    return () => clearInterval(fallbackInterval);
+  }, [hasStarted, tmdbId, mediaType, title, season, episode, posterPath, backdropPath, user, updateProgress, reportWatchProgress]);
+
   // ─── Listen for Videasy postMessage events (progress) ──
 
   useEffect(() => {
@@ -84,14 +185,13 @@ export function InlinePlayer({
       if (!data || typeof data !== 'object') return;
 
       const record = data as Record<string, unknown>;
-      const progress = typeof record.progress === 'number' ? record.progress : undefined;
       const timestamp = typeof record.timestamp === 'number' ? record.timestamp : undefined;
       const duration = typeof record.duration === 'number' ? record.duration : undefined;
 
-      if (progress === undefined && timestamp === undefined && duration === undefined) return;
+      if (timestamp === undefined && duration === undefined) return;
 
-      // Update continue watching
-      if (user && tmdbId && typeof timestamp === 'number' && typeof duration === 'number' && duration > 0) {
+      // Only use videasy messages if they actually send meaningful data
+      if (tmdbId && typeof timestamp === 'number' && typeof duration === 'number' && duration > 0) {
         const pct = timestamp / duration;
         if (pct > 0.01 && pct < 0.95) {
           updateProgress(
@@ -109,23 +209,20 @@ export function InlinePlayer({
           );
         }
 
-        // Mark as ended when near the end
         if (duration - timestamp <= 2) {
-          if (user && tmdbId) {
-            updateProgress(
-              mediaType,
-              tmdbId,
-              {
-                title,
-                progress: 1,
-                duration,
-                posterPath: posterPath || null,
-                backdropPath: backdropPath || null,
-                season: mediaType === 'tv' ? season : undefined,
-                episode: mediaType === 'tv' ? episode : undefined,
-              },
-            );
-          }
+          updateProgress(
+            mediaType,
+            tmdbId,
+            {
+              title,
+              progress: 1,
+              duration,
+              posterPath: posterPath || null,
+              backdropPath: backdropPath || null,
+              season: mediaType === 'tv' ? season : undefined,
+              episode: mediaType === 'tv' ? episode : undefined,
+            },
+          );
           onEnded?.();
         }
       }
@@ -133,7 +230,7 @@ export function InlinePlayer({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [user, tmdbId, mediaType, title, season, episode, posterPath, backdropPath, updateProgress, onEnded]);
+  }, [tmdbId, mediaType, title, season, episode, posterPath, backdropPath, updateProgress, onEnded]);
 
   // ─── Handle iframe events ─────────────────────────────
 
@@ -147,70 +244,133 @@ export function InlinePlayer({
     setIframeLoaded(true);
   }, []);
 
-  // ─── Resume playback ──────────────────────────────────
+  // ─── Start playback: focus-pull the cover, then mount iframe ──
+
+  const handlePlayClick = useCallback(() => {
+    setIsTransitioning(true);
+    // Reset token tracking when playback starts
+    lastReportedRef.current = 0;
+    accumulatedWatchRef.current = 0;
+    // Let the focus-pull play out before the cover fully unmounts and
+    // the loading/iframe layer takes over.
+    window.setTimeout(() => setHasStarted(true), TRANSITION_MS);
+  }, []);
 
   const handleRetry = useCallback(() => {
     setIframeLoaded(false);
     setIframeError(false);
     if (iframeRef.current) {
-      iframeRef.current.src = iframeUrl;
+      iframeRef.current.src = iframeUrl + (resumeSeconds ? `?progress=${Math.floor(resumeSeconds)}` : '');
     }
-  }, [iframeUrl]);
+  }, [iframeUrl, resumeSeconds]);
 
-  // ─── Remove from continue watching ────────────────────
-
-  const handleRemoveFromContinueWatching = useCallback(() => {
-    if (tmdbId) {
-      removeItem(mediaType, tmdbId, season, episode);
-    }
-    setShowRemoveConfirm(false);
-  }, [tmdbId, mediaType, season, episode, removeItem]);
+  const resumeLabel = resumeSeconds && resumeSeconds > 0
+    ? `${Math.floor(resumeSeconds / 60)}:${String(Math.floor(resumeSeconds % 60)).padStart(2, '0')}`
+    : null;
 
   // ─── Render ───────────────────────────────────────────
 
   return (
     <>
-      {/* Preconnect hint for faster Videasy loading */}
       <link rel="preconnect" href={VIDEASY_BASE} crossOrigin="anonymous" />
       <link rel="dns-prefetch" href={VIDEASY_BASE} />
 
       <div
         ref={containerRef}
-        className="relative w-full h-56 min-[400px]:h-64 sm:h-72 md:h-96 lg:h-auto lg:aspect-video rounded-glass-xl overflow-hidden group"
+        className="relative w-full h-56 min-[400px]:h-64 sm:h-72 md:h-96 lg:h-auto lg:aspect-video rounded-glass-xl overflow-hidden group bg-black"
       >
-        {/* Glassmorphism backdrop */}
-        <div className="absolute inset-0 bg-glass-base backdrop-blur-glass-heavy border border-glass-border rounded-glass-xl" />
+        {/* ── Cover state: poster + big play button, nothing loaded yet ── */}
+        {!hasStarted && (
+          <button
+            type="button"
+            onClick={handlePlayClick}
+            disabled={isTransitioning}
+            className={`absolute inset-0 z-30 w-full h-full text-left cursor-pointer transition-all ease-[cubic-bezier(0.4,0,0.2,1)] duration-[420ms] ${
+              isTransitioning ? 'opacity-0 scale-125 blur-lg' : 'opacity-100 scale-100 blur-0'
+            }`}
+            aria-label={`Play ${title || 'video'}`}
+          >
+            <div className="absolute inset-0 overflow-hidden">
+              {backdropUrl ? (
+                <img
+                  src={backdropUrl}
+                  alt=""
+                  className="w-full h-full object-cover scale-105 transition-transform duration-700 ease-out group-hover:scale-110"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-surface-secondary to-surface-dark" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10" />
+              <div className="absolute inset-0 bg-gradient-to-r from-black/40 via-transparent to-black/10" />
+            </div>
 
-        {/* Poster / Thumbnail background */}
-        {!iframeLoaded && backdropUrl && (
-          <div className="absolute inset-0">
-            <img
-              src={backdropUrl}
-              alt={title || ''}
-              className="w-full h-full object-cover opacity-40"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-surface-dark/80 via-surface-dark/40 to-transparent" />
-          </div>
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className={`relative flex items-center justify-center transition-transform duration-200 ${isTransitioning ? 'scale-[1.35]' : 'scale-100'}`}>
+                <span className="absolute w-24 h-24 rounded-full bg-accent/40 animate-ping-slow" />
+                <span className="absolute w-20 h-20 rounded-full border border-accent/60 animate-pulse-ring" />
+                <span className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/95 shadow-[0_0_30px_rgba(229,9,20,0.5)] flex items-center justify-center transition-transform duration-300 group-hover:scale-110 active:scale-90">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="black" className="ml-1">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </span>
+              </span>
+            </div>
+
+            <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-5">
+              {title && (
+                <h3 className="text-white font-display font-semibold text-body sm:text-display-sm line-clamp-1 mb-1.5 drop-shadow animate-title-in">
+                  {title}
+                </h3>
+              )}
+              {resumeLabel ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent/25 backdrop-blur-sm text-body-xs text-accent-light border border-accent/40">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 6v6l4 2" />
+                  </svg>
+                  Resume at {resumeLabel}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-sm text-body-xs text-white/80 border border-white/20">
+                  Click to play
+                </span>
+              )}
+            </div>
+          </button>
         )}
 
-        {/* Loading state */}
-        {!iframeLoaded && !iframeError && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center">
-            <div className="text-center">
-              <div className="relative w-12 h-12 mx-auto mb-4">
-                <div className="absolute inset-0 rounded-full border-2 border-glass-border" />
-                <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-accent animate-spin" />
+        {!hasStarted && (
+          <div
+            className={`absolute inset-0 z-40 bg-white pointer-events-none transition-opacity duration-150 ${
+              isTransitioning ? 'opacity-20' : 'opacity-0'
+            }`}
+            style={isTransitioning ? { transitionDelay: '80ms' } : undefined}
+          />
+        )}
+
+        {hasStarted && !iframeLoaded && !iframeError && (
+          <div className="absolute inset-0 z-10 animate-fade-in">
+            {backdropUrl && (
+              <img
+                src={backdropUrl}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover opacity-30 blur-sm scale-105"
+              />
+            )}
+            <div className="absolute inset-0 bg-black/60" />
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="text-center">
+                <div className="relative w-12 h-12 mx-auto mb-4">
+                  <div className="absolute inset-0 rounded-full border-2 border-white/15" />
+                  <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-accent animate-spin" />
+                </div>
+                <p className="text-body-sm text-text-secondary">Starting playback…</p>
               </div>
-              <p className="text-body-sm text-text-secondary">Loading player...</p>
-              {backdropUrl && (
-                <p className="text-body-xs text-text-muted mt-1">{title || 'Preparing video'}</p>
-              )}
             </div>
           </div>
         )}
 
-        {/* Error state */}
-        {iframeError && (
+        {hasStarted && iframeError && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface-dark/90 backdrop-blur-sm">
             <div className="text-center px-6">
               <div className="w-14 h-14 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-4">
@@ -235,75 +395,46 @@ export function InlinePlayer({
           </div>
         )}
 
-        {/*
-          Videasy iframe - always mounted, hidden until loaded.
-
-          IMPORTANT: no `sandbox` attribute here. Videasy's player actively
-          detects iframe sandboxing and refuses to initialize, showing its
-          own "Iframe Sandbox Detected" warning instead of the video —
-          which is exactly the bug this was causing. The `allow` attribute
-          below already grants the permissions the player actually needs
-          (autoplay, fullscreen, picture-in-picture); sandbox is not
-          required on top of that and was actively breaking playback.
-        */}
-        <iframe
-          ref={iframeRef}
-          src={iframeUrl + (resumeSeconds ? `?progress=${Math.floor(resumeSeconds)}` : '')}
-          className={`absolute inset-0 w-full h-full border-0 transition-opacity duration-500 ${
-            iframeLoaded && !iframeError ? 'opacity-100 z-20' : 'opacity-0 z-0'
-          }`}
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-          allowFullScreen
-          title={title || 'Video player'}
-          loading="eager"
-          onLoad={handleIframeLoad}
-          onError={handleIframeError_}
-        />
-
-        {/* Resume badge */}
-        {resumeSeconds && resumeSeconds > 0 && iframeLoaded && !iframeError && (
-          <div className="absolute top-3 left-3 z-30 px-2 py-1 rounded-full bg-accent/30 backdrop-blur-sm text-body-xs text-accent-light border border-accent/30">
-            Resuming from {Math.floor(resumeSeconds / 60)}:{String(Math.floor(resumeSeconds % 60)).padStart(2, '0')}
-          </div>
+        {hasStarted && (
+          <iframe
+            ref={iframeRef}
+            src={iframeUrl + (resumeSeconds ? `?progress=${Math.floor(resumeSeconds)}` : '')}
+            className={`absolute inset-0 w-full h-full border-0 transition-opacity duration-500 ${
+              iframeLoaded && !iframeError ? 'opacity-100 z-20' : 'opacity-0 z-0'
+            }`}
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            title={title || 'Video player'}
+            loading="eager"
+            onLoad={handleIframeLoad}
+            onError={handleIframeError_}
+          />
         )}
 
-        {/* Remove from Continue Watching button */}
-        <div className="absolute top-3 right-3 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+        {/* ── Custom Fullscreen Button ── */}
+        {hasStarted && iframeLoaded && !iframeError && (
           <button
             type="button"
-            onClick={() => setShowRemoveConfirm(true)}
-            className="p-2 rounded-full bg-black/40 backdrop-blur-sm border border-glass-border hover:bg-red-500/30 hover:border-red-500/50 transition-all text-white/70 hover:text-red-300"
-            title="Remove from Continue Watching"
-            aria-label="Remove from Continue Watching"
+            onClick={toggleContainerFullscreen}
+            className={cn(
+              'absolute top-3 right-3 z-30',
+              'w-9 h-9 rounded-lg flex items-center justify-center',
+              'bg-black/40 backdrop-blur-sm border border-white/10',
+              'opacity-0 group-hover:opacity-100 transition-opacity duration-200',
+              'hover:bg-black/60 hover:border-white/20',
+            )}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            {isFullscreen ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                <path d="M8 3v3a2 2 0 01-2 2H3m18 0h-3a2 2 0 01-2-2V3m0 18v-3a2 2 0 012-2h3M3 16h3a2 2 0 012 2v3" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                <path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3" />
+              </svg>
+            )}
           </button>
-        </div>
-
-        {/* Remove confirmation tooltip */}
-        {showRemoveConfirm && (
-          <div className="absolute top-12 right-3 z-40 p-3 rounded-glass bg-glass-surface backdrop-blur-glass-heavy border border-glass-border shadow-glass-lg animate-fade-in">
-            <p className="text-body-xs text-text-secondary mb-2 whitespace-nowrap">Remove from your list?</p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleRemoveFromContinueWatching}
-                className="px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 hover:bg-red-500/30 transition-colors text-body-xs font-medium"
-              >
-                Remove
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowRemoveConfirm(false)}
-                className="px-3 py-1.5 rounded-lg bg-white/10 text-white/70 hover:bg-white/20 transition-colors text-body-xs"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
         )}
       </div>
     </>

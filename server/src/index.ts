@@ -11,6 +11,7 @@ import adminRoutes from './routes/admin.js';
 import subscriptionRoutes from './routes/subscriptions.js';
 import downloadRoutes from './routes/downloads.js';
 import streamRoutes from './routes/stream.js';
+import tokenRoutes from './routes/tokens.js';
 import { startExpiryCron, startExpiryWarningCron } from './cron/expireSubscriptions.js';
 
 const app = express();
@@ -77,6 +78,7 @@ app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/downloads', downloadRoutes);
 app.use('/api/stream', streamRoutes);
+app.use('/api/tokens', tokenRoutes);
 
 // ─── 404 Handler ────────────────────────────────────────
 
