@@ -6,7 +6,7 @@ const SHELL_URLS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/svg.png',
+  '/lg.png',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
 ];
@@ -103,7 +103,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/' ||
     url.pathname === '/index.html' ||
     url.pathname === '/manifest.json' ||
-    url.pathname === '/svg.png' ||
+    url.pathname === '/lg.png' ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/assets/');
 
