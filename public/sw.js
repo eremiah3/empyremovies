@@ -6,7 +6,7 @@ const SHELL_URLS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/svg.png',
+  '/favicon.png',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
 ];
