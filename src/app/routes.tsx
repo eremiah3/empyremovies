@@ -35,9 +35,36 @@ const AdminSettingsPage = lazy(() => import('@/features/admin/pages/AdminSetting
 function PageLoader() {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
-      <div className="flex flex-col items-center gap-4">
-        <div className="w-8 h-8 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-        <p className="text-text-muted text-body-sm">Loading...</p>
+      <div className="flex flex-col items-center gap-6">
+        {/* Cinematic loader: concentric rings + play icon */}
+        <div className="relative w-20 h-20 flex items-center justify-center">
+          {/* Outer ring */}
+          <div className="absolute inset-0 rounded-full border-2 border-accent/20 animate-spin-slow" />
+          {/* Middle ring (counter-rotating) */}
+          <div className="absolute inset-2 rounded-full border-2 border-accent/30 border-t-accent animate-spin-medium" />
+          {/* Inner ring */}
+          <div className="absolute inset-4 rounded-full border-2 border-premium/20 border-t-premium animate-spin-fast" />
+          {/* Expanding ring */}
+          <div className="absolute inset-0 rounded-full border border-accent/40 animate-ring-expand" />
+          {/* Center play icon */}
+          <div className="relative z-10 animate-pulse-glow">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" className="text-accent">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </div>
+        </div>
+        {/* Loading text with shimmer */}
+        <div className="flex gap-1.5">
+          {['L', 'o', 'a', 'd', 'i', 'n', 'g', '.', '.', '.'].map((char, i) => (
+            <span
+              key={i}
+              className="text-text-muted text-body-sm"
+              style={{ animation: `loaderFade 1.2s ease-in-out ${i * 0.08}s infinite` }}
+            >
+              {char}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );

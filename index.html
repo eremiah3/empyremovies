@@ -2,10 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/lg.png" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512x512.png" />
-    <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192x192.png" />
     <link rel="apple-touch-icon" sizes="512x512" href="/icons/icon-512x512.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -15,11 +15,149 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="ETMovies" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <link rel="manifest" href="/manifest.json" />
+    <link rel="manifest" href="/manifest.json?v=3" />
     <title>ETMovies</title>
+    <style>
+      /* ─── Initial Page Loader (shown before React mounts) ─── */
+      #root-loader {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #080808;
+        z-index: 99999;
+        transition: opacity 0.4s ease-out;
+      }
+      #root-loader.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .loader-ring {
+        position: relative;
+        width: 80px;
+        height: 80px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .loader-ring-outer {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2px solid rgba(229, 9, 20, 0.15);
+        animation: spinSlow 3s linear infinite;
+      }
+      .loader-ring-middle {
+        position: absolute;
+        inset: 8px;
+        border-radius: 50%;
+        border: 2px solid rgba(229, 9, 20, 0.25);
+        border-top-color: #E50914;
+        animation: spinMedium 2s linear infinite;
+      }
+      .loader-ring-inner {
+        position: absolute;
+        inset: 18px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 213, 74, 0.15);
+        border-top-color: #FFD54A;
+        animation: spinFast 1s linear infinite;
+      }
+      .loader-ring-expand {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 1px solid rgba(229, 9, 20, 0.3);
+        animation: ringExpand 1.5s ease-out infinite;
+      }
+      .loader-play-icon {
+        position: relative;
+        z-index: 10;
+        width: 22px;
+        height: 22px;
+        color: #E50914;
+        animation: pulseGlow 2s ease-in-out infinite;
+      }
+      .loader-play-icon svg {
+        width: 100%;
+        height: 100%;
+        fill: currentColor;
+      }
+      .loader-text {
+        display: flex;
+        gap: 6px;
+        margin-top: 24px;
+      }
+      .loader-text span {
+        color: #707070;
+        font-size: 0.875rem;
+        font-family: 'Inter', system-ui, sans-serif;
+        animation: loaderFade 1.2s ease-in-out infinite;
+      }
+      @keyframes spinSlow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes spinMedium {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(-360deg); }
+      }
+      @keyframes spinFast {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes pulseGlow {
+        0%, 100% { opacity: 0.6; transform: scale(1); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+      @keyframes ringExpand {
+        0% { transform: scale(0.8); opacity: 0.8; }
+        100% { transform: scale(1.5); opacity: 0; }
+      }
+      @keyframes loaderFade {
+        0%, 100% { opacity: 0.3; transform: translateY(0); }
+        50% { opacity: 1; transform: translateY(-4px); }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="root-loader">
+        <div class="loader-ring">
+          <div class="loader-ring-outer"></div>
+          <div class="loader-ring-middle"></div>
+          <div class="loader-ring-inner"></div>
+          <div class="loader-ring-expand"></div>
+          <div class="loader-play-icon">
+            <svg viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </div>
+        </div>
+        <div class="loader-text">
+          <span style="animation-delay: 0s">L</span>
+          <span style="animation-delay: 0.08s">o</span>
+          <span style="animation-delay: 0.16s">a</span>
+          <span style="animation-delay: 0.24s">d</span>
+          <span style="animation-delay: 0.32s">i</span>
+          <span style="animation-delay: 0.40s">n</span>
+          <span style="animation-delay: 0.48s">g</span>
+          <span style="animation-delay: 0.56s">.</span>
+          <span style="animation-delay: 0.64s">.</span>
+          <span style="animation-delay: 0.72s">.</span>
+        </div>
+      </div>
+    </div>
+    <script>
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          const loader = document.getElementById('root-loader');
+          if (loader) loader.classList.add('hidden');
+        }, 3000);
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
