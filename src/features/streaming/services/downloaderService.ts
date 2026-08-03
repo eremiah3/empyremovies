@@ -98,18 +98,32 @@ function setCache(key: string, result: DownloadResult): void {
 const QUALITY_OPTIONS = ['1080p', '720p', '480p', '360p'];
 
 /**
+ * Realistic streaming bitrates (Kbps) for each quality tier.
+ *
+ * These match what Netflix/YouTube-style H.264 web encodes actually use:
+ *   - 1080p ≈ 3.5 Mbps video (NOT Blu-ray 8 Mbps)
+ *   - 720p  ≈ 1.8 Mbps video
+ *   - 480p  ≈ 900 Kbps video
+ *   - 360p  ≈ 400 Kbps video
+ *
+ * With these values a 2-hour movie lands at:
+ *   1080p ≈ 3.0 GB · 720p ≈ 1.6 GB · 480p ≈ 855 MB · 360p ≈ 398 MB
+ * which is what users actually expect for web downloads.
+ */
+const SIZE_RATES: Record<string, { video: number; audio: number }> = {
+  '1080p': { video: 3_500_000, audio: 128_000 },
+  '720p':  { video: 1_800_000, audio: 128_000 },
+  '480p':  { video: 900_000,   audio: 96_000 },
+  '360p':  { video: 400_000,   audio: 64_000 },
+};
+
+/**
  * Estimate the resulting MP4 file size for a quality tier based on
  * video+audio bitrate and runtime. Uses the same formula as the server
  * so sizes match what the remuxed file will actually be (stream copy).
  */
 function estimateSizeBytes(quality: string, runtimeMinutes: number): number {
-  const rates: Record<string, { video: number; audio: number }> = {
-    '1080p': { video: 8_000_000, audio: 128_000 },
-    '720p':  { video: 4_000_000, audio: 128_000 },
-    '480p':  { video: 1_500_000, audio: 96_000 },
-    '360p':  { video: 800_000,   audio: 64_000 },
-  };
-  const bps = rates[quality] ?? rates['720p'];
+  const bps = SIZE_RATES[quality] ?? SIZE_RATES['720p'];
   if (!bps) return 0;
   return Math.round(((bps.video + bps.audio) * runtimeMinutes * 60) / 8);
 }

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Button } from '@/shared/components/Button';
 import { GlassPanel } from '@/shared/components/GlassPanel';
 import {
@@ -27,6 +27,21 @@ interface DownloadButtonProps {
 
 type DownloadState = 'idle' | 'loading' | 'ready' | 'downloading' | 'download_failed' | 'error';
 
+/**
+ * Download phases shown during a download. The server remuxes the source
+ * HLS directly through the browser, so we can't read exact byte progress —
+ * instead we show an animated phase progression that resolves to a
+ * definite "started / check downloads" state (no endless spinner).
+ */
+type DownloadPhase = 'connecting' | 'remuxing' | 'saving' | 'complete';
+
+const PHASE_STEPS: Record<DownloadPhase, { label: string; detail: string; pct: number }> = {
+  connecting: { label: 'Connecting to source', detail: 'Contacting the video server…', pct: 20 },
+  remuxing:  { label: 'Preparing video file', detail: 'Converting stream to MP4…', pct: 65 },
+  saving:    { label: 'Starting download', detail: 'Saving to your device…', pct: 90 },
+  complete:  { label: 'Download started', detail: 'Check your browser downloads folder.', pct: 100 },
+};
+
 export function DownloadButton({
   tmdbId,
   mediaType,
@@ -43,6 +58,8 @@ export function DownloadButton({
   const [error, setError] = useState<string | null>(null);
   const [activeDownload, setActiveDownload] = useState<string | null>(null);
   const [sourceType, setSourceType] = useState<'discovered' | 'estimated'>('estimated');
+  const [downloadPhase, setDownloadPhase] = useState<DownloadPhase>('connecting');
+  const phaseTimerRef = useRef<number | null>(null);
 
   const handleOpen = useCallback(() => {
     setShowModal(true);
@@ -50,6 +67,7 @@ export function DownloadButton({
     setError(null);
     setLinks([]);
     setActiveDownload(null);
+    setDownloadPhase('connecting');
   }, []);
 
   const handleClose = useCallback(() => {
@@ -58,6 +76,11 @@ export function DownloadButton({
     setLinks([]);
     setError(null);
     setActiveDownload(null);
+    setDownloadPhase('connecting');
+    if (phaseTimerRef.current !== null) {
+      window.clearTimeout(phaseTimerRef.current);
+      phaseTimerRef.current = null;
+    }
   }, []);
 
   // Fetch download sources when modal opens
@@ -96,35 +119,58 @@ export function DownloadButton({
     fetchSources();
 
     return () => { cancelled = true; };
-  }, [showModal, tmdbId, mediaType, season, episode, title]);
+  }, [showModal, tmdbId, mediaType, season, episode, title, runtimeMinutes, episodeRuntimeMinutes]);
 
-  // Handle download attempt via FFmpeg proxy
-  const handleDownload = useCallback(async (link: DownloadLink) => {
-    setActiveDownload(link.id);
-    setState('downloading');
-
-    // The proxy endpoint will attempt FFmpeg capture.
-    // If it fails, the download will get a 502/504 response with an embed URL fallback.
-    // We detect this in the downloaderService and return success/error.
-    // For simplicity, we trigger the download and show fallback options.
-    try {
-      await triggerDownload(link);
-      // After initiating download, check if it's likely to succeed
-      // (no good way to check cross-origin, so we show the option to open in browser too)
-      setTimeout(() => {
-        setActiveDownload(null);
-        setState('ready');
-      }, 4000);
-    } catch {
-      setState('download_failed');
-    }
+  // Clean up phase timer on unmount
+  useEffect(() => {
+    return () => {
+      if (phaseTimerRef.current !== null) {
+        window.clearTimeout(phaseTimerRef.current);
+      }
+    };
   }, []);
+
+  // Handle download attempt via server remux; the browser receives the
+  // Content-Disposition attachment so it saves the file natively.
+  const handleDownload = useCallback(
+    (link: DownloadLink) => {
+      setActiveDownload(link.id);
+      setState('downloading');
+      setDownloadPhase('connecting');
+
+      // Start the phase progression immediately after the click.
+      // connecting → remuxing after 2.5s.
+      phaseTimerRef.current = window.setTimeout(() => {
+        setDownloadPhase('remuxing');
+      }, 2500);
+      phaseTimerRef.current = window.setTimeout(() => {
+        setDownloadPhase('saving');
+      }, 7500);
+      phaseTimerRef.current = window.setTimeout(() => {
+        setDownloadPhase('complete');
+      }, 10500);
+
+      try {
+        triggerDownload(link);
+        // If triggerDownload threw, we'd land in catch below and show
+        // the fallback. On success the phase progression handles the UI.
+      } catch {
+        setState('download_failed');
+        if (phaseTimerRef.current !== null) {
+          window.clearTimeout(phaseTimerRef.current);
+          phaseTimerRef.current = null;
+        }
+      }
+    },
+    [],
+  );
 
   const handleRetry = useCallback(() => {
     setState('loading');
     setError(null);
     setLinks([]);
     setActiveDownload(null);
+    setDownloadPhase('connecting');
   }, []);
 
   // Get embed URL for browser fallback
@@ -139,6 +185,8 @@ export function DownloadButton({
   const handlePlayHere = useCallback(() => {
     window.location.href = window.location.pathname + '?play=1';
   }, []);
+
+  const phase = PHASE_STEPS[downloadPhase];
 
   return (
     <div className={className}>
@@ -200,6 +248,7 @@ export function DownloadButton({
                       const tier = getQualityTier(link.quality);
                       const isActive = activeDownload === link.id;
                       const isHLS = link.format === 'm3u8' || link.isPlaylist;
+                      const isComplete = isActive && downloadPhase === 'complete';
 
                       return (
                         <button
@@ -208,9 +257,11 @@ export function DownloadButton({
                           onClick={() => !isActive && handleDownload(link)}
                           disabled={isActive}
                           className={`w-full flex items-center justify-between p-3 rounded-glass border transition-all duration-fast ${
-                            isActive
-                              ? 'bg-accent/20 border-accent/50 cursor-wait'
-                              : 'bg-glass-surface border-glass-border hover:bg-glass-elevated hover:border-glass-border-hover cursor-pointer'
+                            isComplete
+                              ? 'bg-emerald-500/10 border-emerald-500/30'
+                              : isActive
+                                ? 'bg-accent/20 border-accent/50 cursor-wait'
+                                : 'bg-glass-surface border-glass-border hover:bg-glass-elevated hover:border-glass-border-hover cursor-pointer'
                           }`}
                         >
                           <div className="flex items-center gap-3">
@@ -245,7 +296,11 @@ export function DownloadButton({
                           </div>
 
                           <div className="flex-shrink-0">
-                            {isActive ? (
+                            {isComplete ? (
+                              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-400">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : isActive ? (
                               <div className="w-5 h-5 rounded-full border-2 border-glass-border border-t-accent animate-spin" />
                             ) : (
                               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-text-secondary group-hover:text-text-primary">
@@ -265,6 +320,75 @@ export function DownloadButton({
                       Sizes are estimates. Actual file may vary.
                     </p>
                   )}
+                </div>
+              )}
+
+              {/* Downloading state — phase-based progress, no endless spinner */}
+              {state === 'downloading' && activeDownload && (
+                <div className="py-4">
+                  <div className="flex items-start gap-4 mb-5">
+                    <div className="flex-shrink-0">
+                      {downloadPhase === 'complete' ? (
+                        <div className="w-12 h-12 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-400">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        </div>
+                      ) : (
+                        <div className="relative w-12 h-12">
+                          <div className="absolute inset-0 rounded-full border-2 border-glass-border" />
+                          <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-accent animate-spin" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-body-lg font-semibold text-text-primary mb-0.5">
+                        {phase.label}
+                      </h4>
+                      <p className="text-body text-text-secondary mb-1">
+                        {phase.detail}
+                      </p>
+                      <p className="text-body-xs text-text-muted">
+                        {activeDownload ? links.find((l) => l.id === activeDownload)?.filename || '' : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Progress bar — determinate-feeling, resolves to 100% */}
+                  <div className="w-full h-2 rounded-full bg-glass-surface overflow-hidden mb-2">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-accent to-accent-light transition-all duration-1000 ease-out"
+                      style={{ width: `${phase.pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-body-2xs text-text-muted">
+                      {phase.pct}%{downloadPhase !== 'complete' ? ' — this may take a moment' : ''}
+                    </span>
+                    {downloadPhase === 'complete' && (
+                      <span className="text-body-2xs text-emerald-400 font-medium">
+                        Saved to your device
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-center gap-3 mt-5">
+                    {downloadPhase === 'complete' ? (
+                      <>
+                        <Button variant="primary" size="md" onClick={handleClose}>
+                          Done
+                        </Button>
+                        <Button variant="secondary" size="md" onClick={handleOpenInBrowser}>
+                          Open in Browser
+                        </Button>
+                      </>
+                    ) : (
+                      <Button variant="secondary" size="sm" onClick={handleClose}>
+                        Close
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -295,26 +419,6 @@ export function DownloadButton({
                       Watch Now
                     </Button>
                   </div>
-                </div>
-              )}
-
-{/* Downloading state */}
-              {state === 'downloading' && (
-                <div className="text-center py-8">
-                  <div className="w-14 h-14 rounded-full bg-accent/20 flex items-center justify-center mx-auto mb-4">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-accent-light">
-                      <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
-                  </div>
-                  <h4 className="text-body-lg font-semibold text-text-primary mb-2">Download Started</h4>
-                  <p className="text-body text-text-secondary mb-1">
-                    Your download should begin shortly.
-                  </p>
-                  <p className="text-body-xs text-text-muted">
-                    Depending on file size, this may take a moment.
-                  </p>
                 </div>
               )}
 

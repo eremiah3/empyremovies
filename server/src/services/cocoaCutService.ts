@@ -62,18 +62,26 @@ const QUALITY_PRESETS: Record<string, FFmpegPreset> = {
 const VALID_QUALITIES = ['1080p', '720p', '480p', '360p'];
 
 /**
+ * Realistic streaming bitrates (bps) for each quality tier.
+ *
+ * These are web-encode rates (similar to Netflix/YouTube) rather than
+ * Blu-ray remux rates. With these, a 2-hour movie lands at:
+ *   1080p ≈ 3.0 GB · 720p ≈ 1.6 GB · 480p ≈ 855 MB · 360p ≈ 398 MB
+ * which matches what users actually expect for a downloadable web rip.
+ */
+const REALISTIC_BITRATES: Record<string, { video: number; audio: number }> = {
+  '1080p': { video: 3_500_000, audio: 128_000 }, // ~3.5 Mbps video
+  '720p':  { video: 1_800_000, audio: 128_000 }, // ~1.8 Mbps video
+  '480p':  { video: 900_000,   audio: 96_000 },  // ~900 Kbps video
+  '360p':  { video: 400_000,   audio: 64_000 },  // ~400 Kbps video
+};
+
+/**
  * Calculate realistic file size based on video bitrate + audio bitrate + duration.
  * Formula: (video_bitrate + audio_bitrate) * duration_seconds / 8 = bytes
  */
 function calculateRealisticSize(quality: string, runtimeMinutes: number): number {
-  const bitrates: Record<string, { video: number; audio: number }> = {
-    '1080p': { video: 8_000_000, audio: 128_000 }, // 8Mbps video + 128kbps audio
-    '720p':  { video: 4_000_000, audio: 128_000 }, // 4Mbps video + 128kbps audio
-    '480p':  { video: 1_500_000, audio: 96_000 },  // 1.5Mbps video + 96kbps audio
-    '360p':  { video: 800_000,   audio: 64_000 },  // 800Kbps video + 64kbps audio
-  };
-
-  const bps = bitrates[quality] || bitrates['720p'];
+  const bps = REALISTIC_BITRATES[quality] || REALISTIC_BITRATES['720p'];
   const totalBitsPerSec = bps.video + bps.audio;
   const durationSec = runtimeMinutes * 60;
   const sizeBytes = (totalBitsPerSec * durationSec) / 8;

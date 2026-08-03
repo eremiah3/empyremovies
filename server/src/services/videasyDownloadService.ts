@@ -51,13 +51,17 @@ function isQuality(q: string): q is Quality {
 }
 
 function estimateSize(q: Quality, runtimeMin: number): number {
-  const rates: Record<Quality, number> = {
-    '1080p': 8_000_000,
-    '720p':  4_000_000,
-    '480p':  1_500_000,
-    '360p':  800_000,
+  // Realistic web-encode bitrates (video only — audio adds ~64-128kbps):
+  // 1080p ≈ 3.5 Mbps, 720p ≈ 1.8 Mbps, 480p ≈ 900 Kbps, 360p ≈ 400 Kbps.
+  // This keeps sizes believable (a 2h movie ≈ 3 GB @ 1080p, not 8 GB).
+  const rates: Record<Quality, { video: number; audio: number }> = {
+    '1080p': { video: 3_500_000, audio: 128_000 },
+    '720p':  { video: 1_800_000, audio: 128_000 },
+    '480p':  { video: 900_000,   audio: 96_000 },
+    '360p':  { video: 400_000,   audio: 64_000 },
   };
-  return Math.round((rates[q] * runtimeMin * 60) / 8);
+  const bps = rates[q];
+  return Math.round(((bps.video + bps.audio) * runtimeMin * 60) / 8);
 }
 
 function buildEmbedUrl(mediaType: 'movie' | 'tv', tmdbId: number, season?: number, episode?: number): string {

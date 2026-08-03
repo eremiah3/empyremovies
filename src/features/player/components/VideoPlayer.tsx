@@ -21,6 +21,14 @@ export function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hasLoadedMedia, setHasLoadedMedia] = useState(false);
+  // Ref mirrors hasLoadedMedia so the media-event effect doesn't need to
+  // re-bind listeners whenever the state changes (avoids stale closures).
+  const hasLoadedMediaRef = useRef(false);
+
+  const markMediaLoaded = useCallback(() => {
+    hasLoadedMediaRef.current = true;
+    setHasLoadedMedia(true);
+  }, []);
 
   const {
     playerRef,
@@ -57,9 +65,9 @@ export function VideoPlayer({
   });
 
   const handleHLSReady = useCallback(() => {
-    setHasLoadedMedia(true);
+    markMediaLoaded();
     setStatus('ready');
-  }, [setStatus]);
+  }, [markMediaLoaded, setStatus]);
 
   const handleHLSError = useCallback(
     (error: string) => {
@@ -121,6 +129,7 @@ export function VideoPlayer({
     };
 
     const handlePlay = () => {
+      hasLoadedMediaRef.current = true;
       setHasLoadedMedia(true);
       setStatus('playing');
     };
@@ -135,7 +144,13 @@ export function VideoPlayer({
     };
 
     const handleWaiting = () => {
-      setStatus('loading');
+      // Don't set status to 'loading' here — that would trigger the full
+      // skeleton overlay over the video on every transient network blip.
+      // Instead the player keeps showing the last frame and a small
+      // buffering indicator via the controls (status stays 'playing').
+      if (!hasLoadedMediaRef.current) {
+        setStatus('loading');
+      }
     };
 
     const handlePlaying = () => {
@@ -143,11 +158,13 @@ export function VideoPlayer({
     };
 
     const handleLoadedMetadata = () => {
+      hasLoadedMediaRef.current = true;
       setHasLoadedMedia(true);
       setStatus('ready');
     };
 
     const handleCanPlay = () => {
+      hasLoadedMediaRef.current = true;
       setHasLoadedMedia(true);
       if (!video.paused) {
         setStatus('playing');
@@ -295,8 +312,10 @@ export function VideoPlayer({
         ))}
       </video>
 
-      {/* Loading Skeleton */}
-      {(status === 'loading' || (status === 'ready' && !isPlaying)) && !isPlaying && (
+      {/* Loading Skeleton — only before the media has loaded the first time.
+          During buffering (network dips) the video keeps its last frame and
+          the player stays visible instead of flashing a skeleton over it. */}
+      {status === 'loading' && !hasLoadedMedia && !isPlaying && (
         <div className="absolute inset-0 pointer-events-none">
           <PlayerSkeleton />
         </div>
@@ -364,4 +383,3 @@ export function VideoPlayer({
     </div>
   );
 }
-
