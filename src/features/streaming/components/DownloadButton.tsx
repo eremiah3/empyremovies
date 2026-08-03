@@ -375,14 +375,9 @@ export function DownloadButton({
                   {/* Actions */}
                   <div className="flex items-center justify-center gap-3 mt-5">
                     {downloadPhase === 'complete' ? (
-                      <>
-                        <Button variant="primary" size="md" onClick={handleClose}>
-                          Done
-                        </Button>
-                        <Button variant="secondary" size="md" onClick={handleOpenInBrowser}>
-                          Open in Browser
-                        </Button>
-                      </>
+                      <Button variant="primary" size="md" onClick={handleClose}>
+                        Done
+                      </Button>
                     ) : (
                       <Button variant="secondary" size="sm" onClick={handleClose}>
                         Close

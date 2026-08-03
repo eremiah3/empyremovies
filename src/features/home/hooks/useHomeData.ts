@@ -16,6 +16,9 @@ interface HomeData {
   topRatedMovies: TMDBMovie[];
   topRatedTVShows: TMDBTVShow[];
   nowPlaying: TMDBMovie[];
+  actionMovies: TMDBMovie[];
+  horrorMovies: TMDBMovie[];
+  sciFiMovies: TMDBMovie[];
   popularAnimation: (TMDBMovie | TMDBTVShow)[];
   premiumMovies: (TMDBMovie | TMDBTVShow)[];
   premiumMoviesLoading: boolean;
@@ -67,6 +70,9 @@ export function useHomeData(): HomeData {
     topRatedMovies: [],
     topRatedTVShows: [],
     nowPlaying: [],
+    actionMovies: [],
+    horrorMovies: [],
+    sciFiMovies: [],
     popularAnimation: [],
     premiumMovies: [],
     premiumMoviesLoading: true,
@@ -108,6 +114,9 @@ export function useHomeData(): HomeData {
           topRatedMoviesRes,
           topRatedTVRes,
           nowPlayingRes,
+          actionRes,
+          horrorRes,
+          sciFiRes,
           animeMoviesRes,
           animeTVRes,
           genresRes,
@@ -118,6 +127,9 @@ export function useHomeData(): HomeData {
           tmdbService.getTopRatedMovies(),
           tmdbService.getTopRatedTVShows(),
           tmdbService.getNowPlaying(),
+          tmdbService.getMoviesByGenre(28),   // Action
+          tmdbService.getMoviesByGenre(27),   // Horror
+          tmdbService.getMoviesByGenre(878),  // Sci-Fi
           tmdbService.getAnimeMovies(),
           tmdbService.getAnimeTVShows(),
           tmdbService.getMovieGenres(),
@@ -138,6 +150,9 @@ export function useHomeData(): HomeData {
             topRatedMovies: topRatedMoviesRes.results,
             topRatedTVShows: topRatedTVRes.results,
             nowPlaying: nowPlayingRes.results,
+            actionMovies: actionRes.results,
+            horrorMovies: horrorRes.results,
+            sciFiMovies: sciFiRes.results,
             popularAnimation,
             recommended,
             genres: genresRes,

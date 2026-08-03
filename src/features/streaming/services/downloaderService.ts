@@ -307,13 +307,13 @@ export function triggerDownload(
     ? (fallbackFilename || 'download.mp4')
     : downloadUrlOrLink.filename;
 
-  // Use an iframe for streaming downloads to keep page responsive
+  // Use a hidden anchor with same-tab download so the browser's download
+  // manager handles it directly (no new tab). The server sets
+  // Content-Disposition: attachment so the browser saves the file.
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
   anchor.style.display = 'none';
-  anchor.target = '_blank';
-  anchor.rel = 'noopener noreferrer';
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);

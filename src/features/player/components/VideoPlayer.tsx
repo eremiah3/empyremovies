@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback, useState } from 'react';
 import { useHLSPlayer } from '@/features/player/hooks/useHLSPlayer';
+import { useDASHPlayer } from '@/features/player/hooks/useDASHPlayer';
 import { usePlayerState } from '@/features/player/hooks/usePlayerState';
 import { PlayerControls } from '@/features/player/components/PlayerControls';
 import { PlayerSkeleton } from '@/features/player/components/PlayerSkeleton';
@@ -56,6 +57,7 @@ export function VideoPlayer({
     setBuffered,
     setAvailableQualities,
     setCurrentQuality,
+    activeSubtitle,
     setActiveSubtitle,
     setError,
   } = usePlayerState({
@@ -84,7 +86,7 @@ export function VideoPlayer({
     [setAvailableQualities],
   );
 
-  const { setLevel } = useHLSPlayer({
+  const { setLevel: setHLSLevel } = useHLSPlayer({
     videoRef: videoRef as React.RefObject<HTMLVideoElement | null>,
     streamUrl,
     protocol: streamProtocol,
@@ -93,6 +95,35 @@ export function VideoPlayer({
     onError: handleHLSError,
     onQualityChange: handleQualityChange,
   });
+
+  const { setLevel: setDASHLevel } = useDASHPlayer({
+    videoRef: videoRef as React.RefObject<HTMLVideoElement | null>,
+    streamUrl,
+    autoPlay,
+    onReady: handleHLSReady,
+    onError: handleHLSError,
+    onQualityChange: handleQualityChange,
+  });
+
+  // Pick the right quality setter based on the active protocol.
+  const setLevel = streamProtocol === 'dash' ? setDASHLevel : setHLSLevel;
+
+  // Toggle subtitle tracks based on activeSubtitle selection
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const tracks = video.textTracks;
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+      if (!track) continue;
+      // Match by track id if available, otherwise by language code
+      const subTrack = subtitleTracks[i];
+      const isActive = activeSubtitle !== null &&
+        (subTrack?.id === activeSubtitle);
+      track.mode = isActive ? 'showing' : 'disabled';
+    }
+  }, [activeSubtitle, subtitleTracks]);
 
   // Quality change handler
   const handleQualityChangeFromUI = useCallback(
@@ -364,7 +395,7 @@ export function VideoPlayer({
         availableQualities={availableQualities}
         currentQuality={currentQuality}
         subtitleTracks={subtitleTracks}
-        activeSubtitle={null}
+        activeSubtitle={activeSubtitle}
         onPlay={() => togglePlay()}
         onPause={() => videoRef.current?.pause()}
         onSeek={(time) => {

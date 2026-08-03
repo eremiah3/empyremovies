@@ -8,9 +8,10 @@ import { notifyTokensEarned } from '@/features/tokens/components/EarnNotificatio
 import {
   getMovieManifest,
   getTVManifest,
+  getSubtitles,
   resolveStreamUrl,
 } from '@/features/player/services/streamingService';
-import type { StreamProtocol } from '@/features/player/types';
+import type { StreamProtocol, SubtitleTrack } from '@/features/player/types';
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -67,6 +68,9 @@ export function InlinePlayer({
   const [streamInfo, setStreamInfo] = useState<{ url: string; protocol: StreamProtocol } | null>(null);
   const [streamLoading, setStreamLoading] = useState(false);
   const [streamError, setStreamError] = useState(false);
+  const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
+  const [useFallback, setUseFallback] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // ─── Accumulate watch time for token earning ──────────
@@ -112,6 +116,36 @@ export function InlinePlayer({
         return;
       }
       setStreamInfo({ url: resolveStreamUrl(result.url), protocol: result.protocol });
+      setFallbackUrl(result.fallbackUrl ?? null);
+
+      // Merge embedded Videasy subtitles (from the decrypted payload) with
+      // OpenSubtitles tracks. Embedded tracks are preferred for Nollywood
+      // content since external subtitle databases rarely have them.
+      const embeddedTracks: SubtitleTrack[] = (result.subtitles ?? [])
+        .filter((s) => s && s.file)
+        .map((s, idx) => ({
+          id: `embedded-${idx}`,
+          language: s.label || 'Unknown',
+          languageCode: 'en',
+          format: 'vtt' as const,
+          url: s.file,
+          source: 'embedded' as const,
+        }));
+
+      // Fetch OpenSubtitles in parallel — don't block playback on them.
+      getSubtitles(tmdbId, mediaType, season, episode).then((subResult) => {
+        const openSubs = subResult.status === 'found' ? subResult.tracks : [];
+        // Deduplicate by language code — embedded wins.
+        const seen = new Set(embeddedTracks.map((t) => t.languageCode));
+        const merged = [
+          ...embeddedTracks,
+          ...openSubs.filter((t) => !seen.has(t.languageCode)),
+        ];
+        setSubtitleTracks(merged);
+      }).catch(() => {
+        // Subtitles are optional — ignore failures.
+        setSubtitleTracks(embeddedTracks);
+      });
     } catch {
       setStreamError(true);
     } finally {
@@ -173,8 +207,18 @@ export function InlinePlayer({
   }, [loadStream]);
 
   const handleRetry = useCallback(() => {
+    setUseFallback(false);
+    setFallbackUrl(null);
     loadStream();
   }, [loadStream]);
+
+  // If the primary Videasy stream fails, fall back to the vidsrc.to embed.
+  const handlePlayerError = useCallback(() => {
+    if (fallbackUrl && !useFallback) {
+      console.warn('[InlinePlayer] Primary stream failed, falling back to vidsrc embed');
+      setUseFallback(true);
+    }
+  }, [fallbackUrl, useFallback]);
 
   const resumeLabel = resumeSeconds && resumeSeconds > 0
     ? `${Math.floor(resumeSeconds / 60)}:${String(Math.floor(resumeSeconds % 60)).padStart(2, '0')}`
@@ -306,8 +350,22 @@ export function InlinePlayer({
           </div>
         )}
 
+        {/* ── vidsrc.to fallback embed (when Videasy stream fails) ── */}
+        {hasStarted && useFallback && fallbackUrl && (
+          <div className="absolute inset-0 z-20 bg-black">
+            <iframe
+              src={fallbackUrl}
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              referrerPolicy="origin"
+              title={`${title || 'Video'} (fallback)`}
+            />
+          </div>
+        )}
+
         {/* ── Ad-free player (custom VideoPlayer, no third-party iframe) ── */}
-        {hasStarted && streamInfo && !streamError && (
+        {hasStarted && streamInfo && !streamError && !useFallback && (
           <div className="absolute inset-0 z-20">
             <VideoPlayer
               streamUrl={streamInfo.url}
@@ -316,8 +374,10 @@ export function InlinePlayer({
               posterUrl={backdropUrl ?? undefined}
               autoPlay
               startTime={resumeSeconds}
+              subtitleTracks={subtitleTracks}
               onProgress={handleProgress}
               onEnded={handleEnded}
+              onError={handlePlayerError}
               className="w-full h-full max-h-full"
             />
           </div>

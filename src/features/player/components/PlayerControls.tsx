@@ -83,7 +83,9 @@ export function PlayerControls({
 
   return (
     <div
-      className="absolute inset-0 z-10 flex flex-col justify-end transition-opacity duration-300"
+      className={`absolute inset-0 z-10 flex flex-col justify-end transition-opacity duration-300 ${
+        isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
       onMouseMove={showControls}
       onMouseEnter={() => setIsVisible(true)}
       style={{ opacity: isVisible ? 1 : 0 }}

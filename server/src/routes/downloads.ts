@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { discoverVideoSources, captureAndDownload } from '../services/videasyDownloadService.js';
 import { getMovieDownloadLinks, getTVDownloadLinks } from '../services/downloader.js';
+import { resolveVideasySources, pickBestHls } from '../services/videasySourceService.js';
 import { env } from '../config.js';
 
 const router = Router();
@@ -256,7 +257,7 @@ router.get('/discover/tv/:tmdbId/:season/:episode', async (req, res) => {
  * Remuxes the proxied HLS playlist to a single MP4 and serves it as an
  * attachment download. Uses the real Videasy source (not the JS embed page).
  */
-router.get('/stream/movie/:tmdbId', (req, res) => {
+router.get('/stream/movie/:tmdbId', async (req, res) => {
   try {
     const tmdbId = parseInt(String(req.params.tmdbId), 10);
     if (isNaN(tmdbId)) {
@@ -268,10 +269,33 @@ router.get('/stream/movie/:tmdbId', (req, res) => {
     const quality = (req.query.quality as string) || '720p';
     const filename = `${title}_${quality}.mp4`;
 
-    // FFmpeg is a subprocess on this machine — it needs an absolute URL.
-    // A relative path ("/api/...") would be treated as a local file.
-    const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`;
-    streamHlsDownload(req, res, proxyUrl, filename);
+    // Resolve the actual Videasy source first — some movies return non-HLS
+    // URLs (HTML pages, DASH, direct MP4) that can't be proxied as HLS.
+    const resolved = await resolveVideasySources({ mediaType: 'movie', tmdbId });
+    const best = pickBestHls(resolved.sources);
+    if (!best) {
+      res.status(404).json({ error: 'No playable source found for this movie' });
+      return;
+    }
+
+    if (best.type === 'hls') {
+      // HLS: remux through our proxy (rewrites .jpg-masked segments to .ts)
+      const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`;
+      streamHlsDownload(req, res, proxyUrl, filename);
+    } else if (best.type === 'mp4' || best.type === 'webm') {
+      // Direct video file: redirect the browser to the CDN URL
+      res.redirect(best.url);
+    } else if (best.type === 'dash') {
+      // DASH: FFmpeg can consume .mpd manifests directly
+      streamHlsDownload(req, res, best.url, filename);
+    } else {
+      // Unknown/HTML source — can't download
+      res.status(502).json({
+        error: 'This movie\'s source is not a downloadable video stream.',
+        fallback: 'open_in_browser',
+        embedUrl: `https://player.videasy.net/movie/${tmdbId}`,
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     if (!res.headersSent) {
@@ -285,7 +309,7 @@ router.get('/stream/movie/:tmdbId', (req, res) => {
  * Remuxes the proxied HLS playlist to a single MP4 and serves it as an
  * attachment download.
  */
-router.get('/stream/tv/:tmdbId/:season/:episode', (req, res) => {
+router.get('/stream/tv/:tmdbId/:season/:episode', async (req, res) => {
   try {
     const tmdbId = parseInt(String(req.params.tmdbId), 10);
     const season = parseInt(String(req.params.season), 10);
@@ -299,10 +323,28 @@ router.get('/stream/tv/:tmdbId/:season/:episode', (req, res) => {
     const quality = (req.query.quality as string) || '720p';
     const filename = `${title}_${quality}.mp4`;
 
-    // FFmpeg is a subprocess on this machine — it needs an absolute URL.
-    // A relative path ("/api/...") would be treated as a local file.
-    const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`;
-    streamHlsDownload(req, res, proxyUrl, filename);
+    // Resolve the actual Videasy source first (see movie route comment).
+    const resolved = await resolveVideasySources({ mediaType: 'tv', tmdbId, season, episode });
+    const best = pickBestHls(resolved.sources);
+    if (!best) {
+      res.status(404).json({ error: 'No playable source found for this episode' });
+      return;
+    }
+
+    if (best.type === 'hls') {
+      const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`;
+      streamHlsDownload(req, res, proxyUrl, filename);
+    } else if (best.type === 'mp4' || best.type === 'webm') {
+      res.redirect(best.url);
+    } else if (best.type === 'dash') {
+      streamHlsDownload(req, res, best.url, filename);
+    } else {
+      res.status(502).json({
+        error: 'This episode\'s source is not a downloadable video stream.',
+        fallback: 'open_in_browser',
+        embedUrl: `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}`,
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     if (!res.headersSent) {

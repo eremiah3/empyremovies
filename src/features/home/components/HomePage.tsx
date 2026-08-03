@@ -10,11 +10,11 @@ export default function HomePage() {
     popularMovies,
     popularTVShows,
     topRatedMovies,
-    topRatedTVShows,
     nowPlaying,
+    actionMovies,
+    horrorMovies,
+    sciFiMovies,
     popularAnimation,
-    premiumMovies,
-    premiumMoviesLoading,
     recommended,
     genres,
     loading,
@@ -46,7 +46,7 @@ export default function HomePage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
         <ContinueWatchingRow />
 
-        {/* Trending */}
+        {/* 1. Trending This Week */}
         <ContentRow
           title="Trending This Week"
           items={trending}
@@ -54,16 +54,16 @@ export default function HomePage() {
           error={error}
         />
 
-        {/* Now Playing */}
+        {/* 2. Hot Today */}
         <ContentRow
-          title="Now Playing"
+          title="Hot Today"
           items={nowPlaying}
           loading={loading}
           error={error}
           mediaType="movie"
         />
 
-        {/* Popular Movies */}
+        {/* 3. Popular Movies */}
         <ContentRow
           title="Popular Movies"
           items={popularMovies}
@@ -72,7 +72,7 @@ export default function HomePage() {
           mediaType="movie"
         />
 
-        {/* Popular TV Shows */}
+        {/* 4. Popular TV Shows */}
         <ContentRow
           title="Popular TV Shows"
           items={popularTVShows}
@@ -81,46 +81,56 @@ export default function HomePage() {
           mediaType="tv"
         />
 
-        {/* Recommended For You */}
+        {/* 5. Top Rated */}
         <ContentRow
-          title="Recommended For You"
-          items={recommended}
-          loading={loading}
-          error={error}
-        />
-
-        {/* Premium Movies */}
-        <ContentRow
-          title="Premium"
-          items={premiumMovies}
-          loading={loading || premiumMoviesLoading}
-          error={error}
-        />
-
-        {/* Popular Animation */}
-        <ContentRow
-          title="Popular Animation"
-          items={popularAnimation}
-          loading={loading}
-          error={error}
-        />
-
-        {/* Top Rated Movies */}
-        <ContentRow
-          title="Top Rated Movies"
+          title="Top Rated"
           items={topRatedMovies}
           loading={loading}
           error={error}
           mediaType="movie"
         />
 
-        {/* Top Rated TV Shows */}
+        {/* 6. Action Movies */}
         <ContentRow
-          title="Top Rated TV Shows"
-          items={topRatedTVShows}
+          title="Action Movies"
+          items={actionMovies}
           loading={loading}
           error={error}
-          mediaType="tv"
+          mediaType="movie"
+        />
+
+        {/* 7. Horror Movies */}
+        <ContentRow
+          title="Horror Movies"
+          items={horrorMovies}
+          loading={loading}
+          error={error}
+          mediaType="movie"
+        />
+
+        {/* 8. Sci-Fi Movies */}
+        <ContentRow
+          title="Sci-Fi Movies"
+          items={sciFiMovies}
+          loading={loading}
+          error={error}
+          mediaType="movie"
+        />
+
+        {/* 9. Animation */}
+        <ContentRow
+          title="Animation"
+          items={popularAnimation}
+          loading={loading}
+          error={error}
+        />
+
+        {/* Recommended For You */}
+        <ContentRow
+          title="Recommended For You"
+          items={recommended}
+          loading={loading}
+          error={error}
         />
 
         {/* Browse by Genre */}

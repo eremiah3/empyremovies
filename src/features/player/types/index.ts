@@ -17,6 +17,10 @@ export interface StreamPlayResponse {
   title?: string;
   thumbnail?: string;
   duration?: number;
+  /** Embedded subtitles from the source provider (Videasy decrypted payload) */
+  subtitles?: Array<{ file?: string; label?: string; kind?: string }>;
+  /** Fallback embed URL if the primary source fails to play (e.g. vidsrc.to) */
+  fallbackUrl?: string;
 }
 
 export interface StreamDiscoverResponse {

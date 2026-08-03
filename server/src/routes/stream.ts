@@ -469,14 +469,16 @@ router.get('/play/movie/:tmdbId', async (req, res) => {
       return;
     }
 
-    console.log(`[Stream] Play movie ${tmdbId}: ${best.quality} HLS (proxied)`);
-    // Return the proxied playlist URL instead of the raw CDN URL. The CDN
-    // blocks browser CORS requests; our proxy rewrites segment URLs through
-    // this server (which sets Access-Control-Allow-Origin: *) so hls.js can
-    // play the content without cross-origin failures.
+    // Return the ACTUAL protocol of the picked source (Nollywood and other
+    // niche content may only have DASH or MP4 — don't label them as HLS).
+    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+    const url = protocol === 'hls'
+      ? `/api/stream/proxy/hls/movie/${tmdbId}`
+      : best.url;
+    console.log(`[Stream] Play movie ${tmdbId}: ${best.quality} ${protocol.toUpperCase()} (proxied)`);
     res.json({
-      url: `/api/stream/proxy/hls/movie/${tmdbId}`,
-      protocol: 'hls',
+      url,
+      protocol,
       quality: best.quality,
       title: resolved.title,
     });
@@ -503,12 +505,22 @@ router.get('/manifest/movie/:tmdbId', async (req, res) => {
       return;
     }
 
-    const manifestUrl = `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`;
+    // Return the ACTUAL protocol of the picked source. Nollywood and other
+    // niche content often only has DASH (.mpd) or direct MP4 sources — if we
+    // label those as 'hls' the player tries to parse them as HLS and fails.
+    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+    const manifestUrl = protocol === 'hls'
+      ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`
+      : best.url;
     res.json({
       url: manifestUrl,
-      protocol: 'hls',
+      protocol,
       quality: best.quality,
       title: resolved.title,
+      // Embedded Videasy subtitles from the decrypted source payload.
+      subtitles: resolved.subtitles ?? [],
+      // Fallback embed URL if Videasy source fails to play.
+      fallbackUrl: `https://vidsrc.to/embed/movie/${tmdbId}`,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -534,12 +546,20 @@ router.get('/manifest/tv/:tmdbId/:season/:episode', async (req, res) => {
       return;
     }
 
-    const manifestUrl = `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`;
+    // Return the ACTUAL protocol of the picked source (see movie comment).
+    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+    const manifestUrl = protocol === 'hls'
+      ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`
+      : best.url;
     res.json({
       url: manifestUrl,
-      protocol: 'hls',
+      protocol,
       quality: best.quality,
       title: resolved.title,
+      // Embedded Videasy subtitles from the decrypted source payload.
+      subtitles: resolved.subtitles ?? [],
+      // Fallback embed URL if Videasy source fails to play.
+      fallbackUrl: `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -613,11 +633,15 @@ router.get('/play/tv/:tmdbId/:season/:episode', async (req, res) => {
       return;
     }
 
-    console.log(`[Stream] Play TV ${tmdbId} S${season}E${episode}: ${best.quality} HLS (proxied)`);
-    // Proxied playlist URL — same CORS fix as the movie endpoint.
+    // Return the ACTUAL protocol of the picked source (see movie comment).
+    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+    const url = protocol === 'hls'
+      ? `/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}`
+      : best.url;
+    console.log(`[Stream] Play TV ${tmdbId} S${season}E${episode}: ${best.quality} ${protocol.toUpperCase()} (proxied)`);
     res.json({
-      url: `/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}`,
-      protocol: 'hls',
+      url,
+      protocol,
       quality: best.quality,
       title: resolved.title,
     });
