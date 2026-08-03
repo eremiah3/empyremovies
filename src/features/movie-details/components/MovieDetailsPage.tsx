@@ -4,7 +4,7 @@ import { useMovieDetails } from '@/features/movie-details/hooks/useMovieDetails'
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getFallbackBackdrop, getFallbackPoster } from '@/shared/utils/imageHelpers';
 import { formatRuntime, formatDate, formatVoteAverage } from '@/shared/utils/formatters';
 import { InlinePlayer } from '@/features/streaming/components/InlinePlayer';
-// import { DownloadButton } from '@/features/streaming/components/DownloadButton';
+import { DownloadButton } from '@/features/streaming/components/DownloadButton';
 import { Button } from '@/shared/components/Button';
 import { MediaCard } from '@/shared/components/MediaCard';
 import { ROUTES } from '@/shared/constants/routes';
@@ -177,14 +177,12 @@ export default function MovieDetailsPage() {
                 {resumeEntry ? 'Resume' : 'Watch Now'}
               </Button>
 
-              {/* Download Button — temporarily hidden */}
-              {/*
               <DownloadButton
                 tmdbId={movie.id}
                 mediaType="movie"
                 title={movie.title}
+                runtimeMinutes={movie.runtime || 120}
               />
-              */}
 
               {user && (
                 <button

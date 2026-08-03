@@ -64,7 +64,7 @@ export function HeroCarousel({ items }: HeroCarouselProps) {
         <img
           src={backdropUrl ?? getFallbackBackdrop()}
           alt={title}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover object-top"
           onError={(e) => {
             const target = e.currentTarget;
             if (target.src !== getFallbackBackdrop()) {

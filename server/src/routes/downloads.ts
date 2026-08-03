@@ -1,9 +1,145 @@
 
+
 import { Router } from 'express';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { discoverVideoSources, captureAndDownload } from '../services/videasyDownloadService.js';
 import { getMovieDownloadLinks, getTVDownloadLinks } from '../services/downloader.js';
+import { env } from '../config.js';
 
 const router = Router();
+
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes max remux
+
+function sanitizeFilename(raw: string, fallback: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9\s\-_.]/g, '').trim();
+  return cleaned || fallback;
+}
+
+/**
+ * Stream a download by remuxing the proxied HLS playlist with FFmpeg.
+ *
+ * The proxied playlist (`/api/stream/proxy/hls/*`) already rewrites Videasy's
+ * .jpg-masked segments to clean .ts URLs served through our proxy, so FFmpeg
+ * can consume them. We just remux to a single MP4 (stream copy) and stream it
+ * with `Content-Disposition: attachment`.
+ */
+async function streamHlsDownload(
+  req: import('express').Request,
+  res: import('express').Response,
+  proxyHlsUrl: string,
+  filename: string,
+): Promise<void> {
+  const ffmpegArgs: string[] = [
+    '-hide_banner',
+    '-loglevel', 'error',
+    '-i', proxyHlsUrl,
+    '-c', 'copy',
+    '-bsf:a', 'aac_adtstoasc',
+    '-movflags', 'frag_keyframe+empty_moov+faststart',
+    '-f', 'mp4',
+    'pipe:1',
+  ];
+
+  const ffmpeg: ChildProcess = spawn('ffmpeg', ffmpegArgs, {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  if (!ffmpeg.stdout || !ffmpeg.stderr) {
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to start FFmpeg download' });
+    }
+    return;
+  }
+
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Transfer-Encoding', 'chunked');
+  res.flushHeaders();
+
+  let ffmpegStarted = false;
+  let hasFailed = false;
+
+  const startupTimeout = setTimeout(() => {
+    if (!ffmpegStarted && !res.headersSent) {
+      hasFailed = true;
+      ffmpeg.kill('SIGTERM');
+      res.status(504).json({ error: 'Download timed out waiting for FFmpeg.' });
+    }
+  }, 30_000);
+
+  const downloadTimeout = setTimeout(() => {
+    if (!hasFailed) {
+      hasFailed = true;
+      ffmpeg.kill('SIGTERM');
+      if (!res.headersSent) {
+        res.status(504).json({ error: 'Download timed out.' });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  }, DOWNLOAD_TIMEOUT_MS);
+
+  ffmpeg.stdout.on('data', (chunk: Buffer) => {
+    if (!ffmpegStarted) {
+      ffmpegStarted = true;
+      clearTimeout(startupTimeout);
+    }
+
+    if (!res.writableEnded) {
+      res.write(chunk);
+    }
+  });
+
+  ffmpeg.stdout.on('end', () => {
+    clearTimeout(downloadTimeout);
+    if (!res.writableEnded) {
+      res.end();
+    }
+  });
+
+  ffmpeg.stderr.on('data', (chunk: Buffer) => {
+    const message = chunk.toString('utf8').trim();
+    if (message && !ffmpegStarted) {
+      ffmpegStarted = true;
+      clearTimeout(startupTimeout);
+    }
+    console.error('[Download] FFmpeg stderr:', message);
+  });
+
+  ffmpeg.on('close', (code: number | null) => {
+    clearTimeout(startupTimeout);
+    clearTimeout(downloadTimeout);
+    if (!hasFailed && code !== 0) {
+      hasFailed = true;
+      if (!res.headersSent) {
+        res.status(502).json({ error: `Download capture failed (FFmpeg code ${code}).` });
+      } else if (!res.writableEnded) {
+        try { res.end(); } catch {};
+      }
+    } else if (!hasFailed && res.headersSent && !res.writableEnded) {
+      try { res.end(); } catch {};
+    }
+  });
+
+  ffmpeg.on('error', (err: Error) => {
+    clearTimeout(startupTimeout);
+    clearTimeout(downloadTimeout);
+    hasFailed = true;
+    console.error('[Download] FFmpeg error:', err.message);
+    if (!res.headersSent) {
+      res.status(500).json({ error: `FFmpeg error: ${err.message}` });
+    }
+  });
+
+  req.on('close', () => {
+    clearTimeout(startupTimeout);
+    clearTimeout(downloadTimeout);
+    if (!ffmpeg.killed) ffmpeg.kill('SIGTERM');
+  });
+}
 
 // ─── Legacy: Estimated Quality Options (fallback) ─────
 
@@ -112,6 +248,66 @@ router.get('/discover/tv/:tmdbId/:season/:episode', async (req, res) => {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[Downloads] Discover TV error:', message);
     res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * GET /api/downloads/stream/movie/:tmdbId
+ * Remuxes the proxied HLS playlist to a single MP4 and serves it as an
+ * attachment download. Uses the real Videasy source (not the JS embed page).
+ */
+router.get('/stream/movie/:tmdbId', (req, res) => {
+  try {
+    const tmdbId = parseInt(String(req.params.tmdbId), 10);
+    if (isNaN(tmdbId)) {
+      res.status(400).json({ error: 'Invalid TMDB ID' });
+      return;
+    }
+
+    const title = sanitizeFilename((req.query.title as string) || `movie_${tmdbId}`, `movie_${tmdbId}`);
+    const quality = (req.query.quality as string) || '720p';
+    const filename = `${title}_${quality}.mp4`;
+
+    // FFmpeg is a subprocess on this machine — it needs an absolute URL.
+    // A relative path ("/api/...") would be treated as a local file.
+    const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`;
+    streamHlsDownload(req, res, proxyUrl, filename);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    if (!res.headersSent) {
+      res.status(500).json({ error: message });
+    }
+  }
+});
+
+/**
+ * GET /api/downloads/stream/tv/:tmdbId/:season/:episode
+ * Remuxes the proxied HLS playlist to a single MP4 and serves it as an
+ * attachment download.
+ */
+router.get('/stream/tv/:tmdbId/:season/:episode', (req, res) => {
+  try {
+    const tmdbId = parseInt(String(req.params.tmdbId), 10);
+    const season = parseInt(String(req.params.season), 10);
+    const episode = parseInt(String(req.params.episode), 10);
+    if (isNaN(tmdbId) || isNaN(season) || isNaN(episode)) {
+      res.status(400).json({ error: 'Invalid parameters' });
+      return;
+    }
+
+    const title = sanitizeFilename((req.query.title as string) || `tv_${tmdbId}_s${season}e${episode}`, `tv_${tmdbId}_s${season}e${episode}`);
+    const quality = (req.query.quality as string) || '720p';
+    const filename = `${title}_${quality}.mp4`;
+
+    // FFmpeg is a subprocess on this machine — it needs an absolute URL.
+    // A relative path ("/api/...") would be treated as a local file.
+    const proxyUrl = `http://127.0.0.1:${env.PORT}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`;
+    streamHlsDownload(req, res, proxyUrl, filename);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    if (!res.headersSent) {
+      res.status(500).json({ error: message });
+    }
   }
 });
 

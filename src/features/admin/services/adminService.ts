@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   updateDoc,
+  deleteDoc,
   collection,
   query,
   where,
@@ -69,6 +70,30 @@ export async function toggleBlockUser(userId: string, block: boolean, reason?: s
   });
 }
 
+/**
+ * Permanently deletes a user (Firebase Auth + Prisma DB + Firestore).
+ * Uses the Express backend admin API which cascades related records.
+ */
+export async function deleteUser(userId: string): Promise<void> {
+  const authToken = await getAuthToken();
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+  const response = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(err.error || `HTTP ${response.status}`);
+  }
+
+  // Also remove the Firestore user doc (admin bypasses rules via isAdmin())
+  await deleteDoc(doc(db, USERS_COLLECTION, userId));
+}
+
 export async function updateUserRole(userId: string, role: 'free' | 'premium' | 'admin'): Promise<void> {
   await updateDoc(doc(db, USERS_COLLECTION, userId), {
     role,
@@ -104,7 +129,7 @@ export async function getAllSubscriptions(): Promise<SubscriptionDocument[]> {
 export async function cancelSubscription(subscriptionId: string, userId: string): Promise<void> {
   // Cancel via Express backend admin API (Prisma/SQLite)
   const authToken = await getAuthToken();
-  const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001';
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
   const response = await fetch(`${baseUrl}/api/admin/subscriptions/${subscriptionId}/cancel`, {
     method: 'POST',
     headers: {

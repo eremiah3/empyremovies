@@ -186,7 +186,22 @@ export async function captureAndStream(
         res.setHeader('Transfer-Encoding', 'chunked');
         console.log(`[CocoCut] Streaming ${filename} started`);
       }
-      res.write(chunk);
+      // Guard against EPIPE — if the client disconnects mid-download, an
+      // unhandled 'error' event from res.write would crash the server.
+      try {
+        res.write(chunk);
+      } catch (err) {
+        console.error('[CocoCut] Client disconnected, aborting:', (err as Error)?.message ?? err);
+        hasFailed = true;
+        try { ffmpeg.kill('SIGTERM'); } catch { /* ignore */ }
+      }
+    });
+
+    // Don't let a stdout pipe failure crash the process either.
+    ffmpeg.stdout.on('error', (err: Error) => {
+      console.error('[CocoCut] FFmpeg stdout error:', err.message);
+      hasFailed = true;
+      try { res.end(); } catch { /* ignore */ }
     });
 
     ffmpeg.stderr.on('data', () => {});

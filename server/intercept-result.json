@@ -1,0 +1,41 @@
+[
+  {
+    "type": "request",
+    "url": "https://api.speedracelight.com/seed?mediaId=550",
+    "method": "GET",
+    "headers": {
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "referer": "https://player.videasy.to/"
+    }
+  },
+  {
+    "type": "request",
+    "url": "https://api.speedracelight.com/cdn/sources-with-title?title=Fight%2520Club&mediaType=movie&year=1999&episodeId=1&seasonId=1&tmdbId=550&imdbId=tt0137523&enc=2&seed=59520931.wQ6VrOYfLuayoZk35VqRBg",
+    "method": "GET",
+    "headers": {
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "referer": "https://player.videasy.to/"
+    }
+  },
+  {
+    "type": "response",
+    "url": "https://api.speedracelight.com/seed?mediaId=550",
+    "status": 200,
+    "body": "{\"seed\":\"59520931.wQ6VrOYfLuayoZk35VqRBg\",\"ttlMs\":30000}"
+  },
+  {
+    "type": "response",
+    "url": "https://api.speedracelight.com/cdn/sources-with-title?title=Fight%2520Club&mediaType=movie&year=1999&episodeId=1&seasonId=1&tmdbId=550&imdbId=tt0137523&enc=2&seed=59520931.wQ6VrOYfLuayoZk35VqRBg",
+    "status": 200,
+    "body": "e_u5yLS7uSqFgzv9H_D_rsA_zrxWZxCVe6UA_TvqPsnhLsBrZQzMqrKe5XLiV4VNgfsoGLJu7w_kiumGehhZMn8csweRt-QgY_yBRQ-3t1R9GpeXUnFuBtQSPPs5HsvPOyo_ej4DrfCMDngfy5ATjum5Jp2B5GT_QQRbor4BrbpgAGAjLsNxNUWlnx_44-ma01xYMhlJuE6_4cJXRphs0u5xPs4Z2tr2xeOM8jW2kIJugKzNe6EWBbUAyI-B0Yh6q9bipGAKKObewqfnQ45pElJg2X5i8SDPZr2x_OTI-EpNx3qYlGEPDsEkHLR0YziMG-tP8s8JbhPrKHTh-u15XlZaqVql4zuWkqmMiOQKnHurecu1jULVmIgeudi1v8BJHbyk46JsMLRnR_N9L7y0IoBLt__KpU233ZSGndf4rrtHUhnAFu67SU2z2r3TC7TkcTdQpS9JYpf23NnAc3N3B-j21QZfdh0OVDwbojdfsa8p4BqJyu1S_XSPcY1tGqZqaPxM4jDQPl4RM78M1S0QJfz3wHF5DtKIBYnN9HPf-fTFuzdWUyTc-pstDLMWpeVdCtq-TjbR-hP4FIwop-q8skNrpVqR-dUy6ukvePlWxo9QQ5xIuGCH1Ed1RKo3CNoS7WWGhOJzQQVE0oSq8ygSXsdfqRkD1QdIJAu81dq8P3tUSATk1xTdy766oOu7s6azxfWM2dl4NF8QeyzHMW0odPfE4zw2Hyjmthi-pb8EBQoj7pAgeNca93NOrLwcmFu2SKyt52TjkZSAjNLl8wCsq_iHABDBwLRdFcDCnuC5XVxN52mt-JKy0ThYE1t5ubx9tIn9JxXYlTfNVZ94pGRGvyWA89DeN92P9R7LY2k3E1ttP1UJdJYuOx3P_0cNTyLmw2ljvBJAkUFM_rB4-EpDDfa6lbt_Up786tNSO_Q7iy5Mp6mQHVS-i-yQ7st9PGPy66We9sfqrSy30Ur7b2ueOznQ9L47j4nwgxGtPQTHR2CQoUAV8G9GMAk0V-PGdy4n3bJcYsh7EDBh-w_K17yQ3xcGXjir8yXvyV3LCYPgabEPHMOUbnn-RghjILMrf1YtmP3JF0ujIhCKQhMJmfY2SRuh-uTc7Ogrz5f-86O3ggwfcv4"
+  },
+  {
+    "type": "request",
+    "url": "https://moon.ironwallnet.net/vd/OXN3d0w5Q1pyVGNmVFNmZFpLeERhQTo0VTdCeWtXM2Q2UEJyb2M5bm91UnhB/index-s1080p-v1-a1.m3u8",
+    "method": "GET",
+    "headers": {
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "referer": "https://player.videasy.to/"
+    }
+  }
+]

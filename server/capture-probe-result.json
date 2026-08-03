@@ -1,0 +1,26 @@
+{
+  "startedAt": "2026-08-01T23:05:52.275Z",
+  "mediaUrls": [],
+  "apiCalls": [
+    {
+      "status": 200,
+      "url": "https://db.speedracelight.com/3/movie/550?append_to_response=credits,external_ids,videos,recommendations,translations,similar,images&language=en",
+      "ct": "application/json;charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "https://api.speedracelight.com/seed?mediaId=550",
+      "ct": "application/json; charset=utf-8"
+    },
+    {
+      "status": 200,
+      "url": "https://api.speedracelight.com/cdn/sources-with-title?title=Fight%2520Club&mediaType=movie&year=1999&episodeId=1&seasonId=1&tmdbId=550&imdbId=tt0137523&enc=2&seed=59520853.lTn5cYKPb1e0gGS503Fa9L",
+      "ct": "text/plain; charset=utf-8"
+    }
+  ],
+  "videoElements": [],
+  "iframes": [],
+  "bodyText": "Fight Club\n\n1999",
+  "error": null,
+  "endedAt": "2026-08-01T23:06:47.456Z"
+}

@@ -1,0 +1,31 @@
+{
+  "startedAt": "2026-08-01T23:21:32.023Z",
+  "seedRequests": [
+    {
+      "status": 200,
+      "url": "https://api.speedracelight.com/seed?mediaId=550",
+      "body": "{\"seed\":\"59520883.GAJgw5pspxhQCJ44xXbUOD\",\"ttlMs\":30000}"
+    }
+  ],
+  "sourcesRequests": [],
+  "chunks": [
+    "https://player.videasy.to/_next/static/chunks/main-48a18e27174f37ca.js",
+    "https://player.videasy.to/_next/static/chunks/framework-29322186b44cc109.js",
+    "https://player.videasy.to/_next/static/chunks/webpack-c3cf7e4bfa9c61a3.js",
+    "https://player.videasy.to/_next/static/chunks/1470-d8b2f9ceb2a15121.js",
+    "https://player.videasy.to/_next/static/chunks/2679-958b66cfb5b7b07a.js",
+    "https://player.videasy.to/_next/static/chunks/pages/movie/%5B...params%5D-af452351ddafbdfb.js",
+    "https://player.videasy.to/_next/static/chunks/pages/_app-d654718f7cf7d73b.js",
+    "https://player.videasy.to/_next/static/chunks/6501.3a15d9a8fa8c07a7.js",
+    "https://player.videasy.to/_next/static/chunks/8351-131ca8e739b0751c.js",
+    "https://player.videasy.to/_next/static/chunks/6476.e3d888e42bfb72c3.js",
+    "https://player.videasy.to/_next/static/chunks/1470-d8b2f9ceb2a15121.js",
+    "https://player.videasy.to/_next/static/chunks/2679-958b66cfb5b7b07a.js"
+  ],
+  "error": null,
+  "chunksWithSizes": {
+    "https://player.videasy.to/_next/static/chunks/1470-d8b2f9ceb2a15121.js": 25040,
+    "https://player.videasy.to/_next/static/chunks/2679-958b66cfb5b7b07a.js": 27102
+  },
+  "endedAt": "2026-08-01T23:21:52.925Z"
+}

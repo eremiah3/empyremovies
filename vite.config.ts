@@ -34,6 +34,16 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
   },
   server: {
+    port: 5173,
+    proxy: {
+      // Proxy API calls to the Express backend during development.
+      // This lets the frontend use relative `/api/...` URLs so playback
+      // and downloads work regardless of the backend port.
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
     warmup: {
       clientFiles: ['./src/app/**/*', './src/features/home/**/*', './src/features/auth/**/*'],
     },

@@ -6,7 +6,7 @@ import { env } from '../config.js';
 
 let firebaseApp: admin.app.App;
 
-function getFirebaseApp(): admin.app.App {
+export function getFirebaseApp(): admin.app.App {
   if (!firebaseApp) {
     firebaseApp = admin.initializeApp({
       credential: admin.credential.cert({

@@ -18,6 +18,10 @@ interface DownloadButtonProps {
   title: string;
   season?: number;
   episode?: number;
+  /** Movie runtime in minutes — used to estimate real file sizes */
+  runtimeMinutes?: number;
+  /** TV episode runtime in minutes — used to estimate real file sizes */
+  episodeRuntimeMinutes?: number;
   className?: string;
 }
 
@@ -29,6 +33,8 @@ export function DownloadButton({
   title,
   season,
   episode,
+  runtimeMinutes,
+  episodeRuntimeMinutes,
   className,
 }: DownloadButtonProps) {
   const [showModal, setShowModal] = useState(false);
@@ -64,9 +70,9 @@ export function DownloadButton({
       try {
         let result;
         if (mediaType === 'movie') {
-          result = await discoverMovieDownloads(tmdbId, title);
+          result = await discoverMovieDownloads(tmdbId, title, runtimeMinutes);
         } else {
-          result = await discoverTVDownloads(tmdbId, season ?? 1, episode ?? 1);
+          result = await discoverTVDownloads(tmdbId, season ?? 1, episode ?? 1, title, episodeRuntimeMinutes);
         }
 
         if (cancelled) return;

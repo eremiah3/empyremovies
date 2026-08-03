@@ -156,7 +156,20 @@ export function startVideasyStream(req: Request, res: Response, embedUrl: string
       hasStarted = true;
       console.log('[VideasyStream] Streaming started');
     }
-    res.write(chunk);
+    // Guard against EPIPE — if the client disconnects mid-stream, an
+    // unhandled 'error' event from res.write would crash the server.
+    try {
+      res.write(chunk);
+    } catch (err) {
+      console.error('[VideasyStream] Client disconnected, aborting:', (err as Error)?.message ?? err);
+      try { ffmpeg.kill('SIGTERM'); } catch { /* ignore */ }
+    }
+  });
+
+  // Don't let a stdout pipe failure crash the process either.
+  ffmpeg.stdout.on('error', (err: Error) => {
+    console.error('[VideasyStream] FFmpeg stdout error:', err.message);
+    try { res.end(); } catch { /* ignore */ }
   });
 
   ffmpeg.stderr.on('data', () => {}); // Suppress FFmpeg logs

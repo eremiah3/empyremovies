@@ -51,10 +51,15 @@ export function useHLSPlayer({
     const video = videoRef.current;
     if (!video || !streamUrl) return;
 
+    const resolvedStreamUrl = streamUrl.startsWith('http')
+      ? streamUrl
+      : new URL(streamUrl, window.location.origin).toString();
+
     // For non-HLS (direct MP4), just set the src
     if (protocol !== 'hls') {
-      video.src = streamUrl;
+      video.src = resolvedStreamUrl;
       if (autoPlay) {
+        video.load();
         video.play().catch(() => {});
       }
       onReady?.();
@@ -63,8 +68,9 @@ export function useHLSPlayer({
 
     // Check if native HLS support (Safari)
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = streamUrl;
+      video.src = resolvedStreamUrl;
       if (autoPlay) {
+        video.load();
         video.play().catch(() => {});
       }
       onReady?.();
@@ -79,15 +85,23 @@ export function useHLSPlayer({
 
     const hls = new Hls({
       enableWorker: true,
-      lowLatencyMode: true,
+      lowLatencyMode: false,
       backBufferLength: 30,
-      maxBufferLength: 30,
+      maxBufferLength: 60,
+      maxBufferSize: 60 * 1000 * 1000,
     });
 
     hlsRef.current = hls;
 
     hls.on(Hls.Events.MEDIA_ATTACHED, () => {
       console.log('[HLS] Media attached');
+      hls.loadSource(resolvedStreamUrl);
+      if (autoPlay) {
+        video.load();
+        video.play().catch(() => {
+          console.warn('[HLS] Autoplay blocked or failed on attach:', video.currentSrc);
+        });
+      }
     });
 
     hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
@@ -103,11 +117,30 @@ export function useHLSPlayer({
       onQualityChange?.(qualityLevels);
 
       if (autoPlay) {
-        video.play().catch(() => {});
+        video.play().catch((error) => {
+          console.warn('[HLS] Autoplay blocked or failed:', error);
+        });
       }
 
       onReady?.();
     });
+
+    let hasFallback = false;
+    const tryNativeFallback = () => {
+      if (hasFallback) return;
+      hasFallback = true;
+      console.warn('[HLS] Falling back to native playback for manifest URL');
+      try {
+        video.src = resolvedStreamUrl;
+        video.load();
+        if (autoPlay) {
+          video.muted = true;
+          video.play().catch(() => {});
+        }
+      } catch {
+        // Ignore fallback errors and let the UI show the error state.
+      }
+    };
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       console.error('[HLS] Error:', data.type, data.details);
@@ -123,6 +156,7 @@ export function useHLSPlayer({
             hls.recoverMediaError();
             break;
           default:
+            tryNativeFallback();
             onError?.(`HLS error: ${data.details}`);
             destroy();
             break;
@@ -134,7 +168,6 @@ export function useHLSPlayer({
       setCurrentLevel(data.level);
     });
 
-    hls.loadSource(streamUrl);
     hls.attachMedia(video);
 
     return () => {

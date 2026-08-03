@@ -39,6 +39,11 @@ const generalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
+  // Video streaming/downloads fetch hundreds of HLS segments per movie.
+  // Exempt those paths so real playback/downloads aren't blocked.
+  skip: (req) =>
+    req.path.startsWith('/api/stream/proxy/') ||
+    req.path.startsWith('/api/downloads/stream/'),
 });
 
 // Stricter rate limiting for auth routes

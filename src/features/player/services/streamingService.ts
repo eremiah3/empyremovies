@@ -15,7 +15,10 @@ import type {
   StreamProtocol,
 } from '@/features/player/types';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000';
+// During development the Vite dev server proxies /api to the backend
+// (see vite.config.ts), so a relative base keeps everything working
+// regardless of which port the Express server runs on.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 const TIMEOUT = 35_000;
 
 // ─── Videasy Stream Discovery ─────────────────────────────
@@ -72,9 +75,9 @@ export async function discoverTVStreams(
 /**
  * Get the best stream URL + metadata for a movie.
  */
-export async function getMoviePlayStream(tmdbId: number): Promise<StreamPlayResponse | null> {
+export async function getMovieManifest(tmdbId: number): Promise<StreamPlayResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/stream/play/movie/${tmdbId}`, {
+    const response = await fetch(`${API_BASE}/api/stream/manifest/movie/${tmdbId}`, {
       signal: AbortSignal.timeout(TIMEOUT),
     });
 
@@ -88,14 +91,14 @@ export async function getMoviePlayStream(tmdbId: number): Promise<StreamPlayResp
 /**
  * Get the best stream URL + metadata for a TV episode.
  */
-export async function getTVPlayStream(
+export async function getTVManifest(
   tmdbId: number,
   season: number,
   episode: number,
 ): Promise<StreamPlayResponse | null> {
   try {
     const response = await fetch(
-      `${API_BASE}/api/stream/play/tv/${tmdbId}/${season}/${episode}`,
+      `${API_BASE}/api/stream/manifest/tv/${tmdbId}/${season}/${episode}`,
       { signal: AbortSignal.timeout(TIMEOUT) },
     );
 
@@ -104,6 +107,24 @@ export async function getTVPlayStream(
   } catch {
     return null;
   }
+}
+
+/**
+ * Backwards-compatible alias for the previous play helper name.
+ */
+export async function getMoviePlayStream(tmdbId: number): Promise<StreamPlayResponse | null> {
+  return getMovieManifest(tmdbId);
+}
+
+/**
+ * Backwards-compatible alias for the previous play helper name.
+ */
+export async function getTVPlayStream(
+  tmdbId: number,
+  season: number,
+  episode: number,
+): Promise<StreamPlayResponse | null> {
+  return getTVManifest(tmdbId, season, episode);
 }
 
 // ─── Subtitles ────────────────────────────────────────────

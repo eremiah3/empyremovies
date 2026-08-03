@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback } from 'react';
+import { useRef, useEffect, useCallback, useState } from 'react';
 import { useHLSPlayer } from '@/features/player/hooks/useHLSPlayer';
 import { usePlayerState } from '@/features/player/hooks/usePlayerState';
 import { PlayerControls } from '@/features/player/components/PlayerControls';
@@ -20,6 +20,7 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [hasLoadedMedia, setHasLoadedMedia] = useState(false);
 
   const {
     playerRef,
@@ -56,6 +57,7 @@ export function VideoPlayer({
   });
 
   const handleHLSReady = useCallback(() => {
+    setHasLoadedMedia(true);
     setStatus('ready');
   }, [setStatus]);
 
@@ -119,6 +121,7 @@ export function VideoPlayer({
     };
 
     const handlePlay = () => {
+      setHasLoadedMedia(true);
       setStatus('playing');
     };
 
@@ -139,6 +142,18 @@ export function VideoPlayer({
       setStatus('playing');
     };
 
+    const handleLoadedMetadata = () => {
+      setHasLoadedMedia(true);
+      setStatus('ready');
+    };
+
+    const handleCanPlay = () => {
+      setHasLoadedMedia(true);
+      if (!video.paused) {
+        setStatus('playing');
+      }
+    };
+
     const handleError_ = () => {
       const errorMessage = video.error
         ? `Video error: ${video.error.message} (code: ${video.error.code})`
@@ -155,6 +170,9 @@ export function VideoPlayer({
     video.addEventListener('ended', handleEnded);
     video.addEventListener('waiting', handleWaiting);
     video.addEventListener('playing', handlePlaying);
+    video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('canplay', handleCanPlay);
+    video.addEventListener('canplaythrough', handleCanPlay);
     video.addEventListener('error', handleError_);
 
     // Set start time if provided
@@ -171,6 +189,9 @@ export function VideoPlayer({
       video.removeEventListener('ended', handleEnded);
       video.removeEventListener('waiting', handleWaiting);
       video.removeEventListener('playing', handlePlaying);
+      video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('canplay', handleCanPlay);
+      video.removeEventListener('canplaythrough', handleCanPlay);
       video.removeEventListener('error', handleError_);
     };
   }, [setStatus, setCurrentTime, setDuration, setBuffered, setError, onProgress, onEnded, onError, startTime]);
@@ -238,7 +259,7 @@ export function VideoPlayer({
       tabIndex={0}
     >
       {/* Poster / Thumbnail */}
-      {!isPlaying && posterUrl && (
+      {!isPlaying && posterUrl && !hasLoadedMedia && (
         <img
           src={posterUrl}
           alt={title || ''}
@@ -255,6 +276,8 @@ export function VideoPlayer({
         className="w-full h-full object-contain cursor-pointer"
         playsInline
         preload="auto"
+        autoPlay={autoPlay}
+        muted={isMuted}
         onClick={togglePlay}
         poster={posterUrl}
         crossOrigin="anonymous"
@@ -323,7 +346,7 @@ export function VideoPlayer({
         currentQuality={currentQuality}
         subtitleTracks={subtitleTracks}
         activeSubtitle={null}
-        onPlay={() => videoRef.current?.play()}
+        onPlay={() => togglePlay()}
         onPause={() => videoRef.current?.pause()}
         onSeek={(time) => {
           if (videoRef.current) {

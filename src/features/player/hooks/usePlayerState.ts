@@ -73,18 +73,28 @@ export function usePlayerState({
 
   const togglePlay = useCallback(() => {
     if (!playerRef.current) return;
+    const video = playerRef.current;
+
     if (state.isPlaying) {
-      playerRef.current.pause();
-    } else {
-      playerRef.current.play().catch(() => {});
+      video.pause();
+      return;
     }
+
+    video.play().catch(() => {
+      video.muted = true;
+      setState((prev) => ({ ...prev, isMuted: true }));
+      video.play().catch(() => {
+        setState((prev) => ({ ...prev, status: 'loading' }));
+      });
+    });
   }, [state.isPlaying]);
 
   const toggleMute = useCallback(() => {
     if (!playerRef.current) return;
-    playerRef.current.muted = !state.isMuted;
-    setState((prev) => ({ ...prev, isMuted: !prev.isMuted }));
-  }, [state.isMuted]);
+    const nextMuted = !playerRef.current.muted;
+    playerRef.current.muted = nextMuted;
+    setState((prev) => ({ ...prev, isMuted: nextMuted }));
+  }, []);
 
   const toggleFullscreen = useCallback(async () => {
     const el = playerRef.current?.parentElement?.parentElement || playerRef.current?.parentElement;

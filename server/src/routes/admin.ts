@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import prisma from '../prisma.js';
-import { authenticate, type AuthenticatedRequest } from '../middleware/auth.js';
+import { authenticate, getFirebaseApp, type AuthenticatedRequest } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import {
   activateSubscription,
@@ -21,6 +21,7 @@ import {
   updateUserRoleSchema,
   blockUserSchema,
   unblockUserSchema,
+  deleteUserSchema,
   auditLogQuerySchema,
   paymentsQuerySchema,
   subscriptionsQuerySchema,
@@ -194,6 +195,79 @@ router.patch('/users/:firebaseUid/unblock', async (req: AuthenticatedRequest, re
     res.json({ status: 'success' });
   } catch (error) {
     res.status(500).json({ error: 'Failed to unblock user' });
+  }
+});
+
+router.delete('/users/:firebaseUid', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = deleteUserSchema.safeParse({ userId: req.params.firebaseUid });
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Validation Error', details: parsed.error.flatten().fieldErrors });
+      return;
+    }
+
+    const { userId } = parsed.data;
+
+    // Prevent admins from deleting themselves
+    if (req.user!.uid === userId) {
+      res.status(400).json({ error: 'You cannot delete your own account' });
+      return;
+    }
+
+    const dbUser = await prisma.user.findUnique({ where: { firebaseUid: userId } });
+    if (!dbUser) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    // 1. Delete from Firebase Auth (revokes sign-in immediately)
+    const app = getFirebaseApp();
+    let firebaseDeleted = false;
+    try {
+      await app.auth().deleteUser(userId);
+      firebaseDeleted = true;
+    } catch (authErr: unknown) {
+      const msg = authErr instanceof Error ? authErr.message : 'Unknown Firebase Auth error';
+      console.error('[Admin Delete] Firebase Auth delete error:', msg);
+      // If the user doesn't exist in Firebase Auth, continue with DB cleanup
+    }
+
+    // 2. Delete related records in a transaction (hard delete).
+    //    Transaction.userId is required (FK to User), so transactions must
+    //    be removed alongside the user to satisfy the relation constraint.
+    await prisma.$transaction([
+      prisma.notification.deleteMany({ where: { userId: dbUser.id } }),
+      prisma.paymentRequest.deleteMany({ where: { userId: dbUser.id } }),
+      prisma.virtualAccount.deleteMany({ where: { userId: dbUser.id } }),
+      prisma.subscription.deleteMany({ where: { userId: dbUser.id } }),
+      prisma.auditLog.updateMany({ where: { userId: dbUser.id }, data: { userId: null } }),
+      prisma.transaction.deleteMany({ where: { userId: dbUser.id } }),
+      prisma.user.delete({ where: { id: dbUser.id } }),
+    ]);
+
+    // 3. Record audit log (userId detached already via updateMany, but we can log the admin action)
+    await recordAuditLog({
+      eventType: 'user_hard_deleted',
+      details: {
+        targetUser: userId,
+        targetEmail: dbUser.email,
+        deletedBy: req.user!.uid,
+        firebaseAuthDeleted: firebaseDeleted,
+        timestamp: new Date().toISOString(),
+      },
+      ipAddress: req.ip,
+      severity: 'warning',
+    });
+
+    res.json({
+      status: 'success',
+      data: {
+        firebaseAuthDeleted: firebaseDeleted,
+      },
+    });
+  } catch (error) {
+    console.error('[Admin Delete] Error:', error);
+    res.status(500).json({ error: 'Failed to delete user' });
   }
 });
 

@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   discoverMovieStreams,
   discoverTVStreams,
-  getMoviePlayStream,
-  getTVPlayStream,
+  getMovieManifest,
+  getTVManifest,
   getSubtitles,
   resolveStreamUrl,
 } from '@/features/player/services/streamingService';
@@ -55,9 +55,9 @@ export function useStreamSource({
       let playResult: StreamPlayResponse | null = null;
 
       if (mediaType === 'movie') {
-        playResult = await getMoviePlayStream(tmdbId);
+        playResult = await getMovieManifest(tmdbId);
       } else {
-        playResult = await getTVPlayStream(tmdbId, season ?? 1, episode ?? 1);
+        playResult = await getTVManifest(tmdbId, season ?? 1, episode ?? 1);
       }
 
       if (!playResult) {

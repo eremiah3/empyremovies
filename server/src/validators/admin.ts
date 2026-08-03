@@ -44,6 +44,10 @@ export const unblockUserSchema = z.object({
   userId: z.string().min(1, 'User ID is required'),
 });
 
+export const deleteUserSchema = z.object({
+  userId: z.string().min(1, 'User ID is required'),
+});
+
 // ─── Queries ─────────────────────────────────────────────
 
 export const auditLogQuerySchema = z.object({

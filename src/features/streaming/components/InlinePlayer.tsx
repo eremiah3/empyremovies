@@ -1,10 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getBackdropUrl } from '@/shared/utils/imageHelpers';
+import { VideoPlayer } from '@/features/player/components/VideoPlayer';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
 import { useAuthStore } from '@/features/auth/store/authStore';
 import { useTokensStore, TOKEN_EARN_INTERVAL } from '@/features/tokens/store/tokensStore';
 import { notifyTokensEarned } from '@/features/tokens/components/EarnNotification';
-import { cn } from '@/shared/utils/cn';
+import {
+  getMovieManifest,
+  getTVManifest,
+  resolveStreamUrl,
+} from '@/features/player/services/streamingService';
+import type { StreamProtocol } from '@/features/player/types';
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -22,15 +28,23 @@ export interface InlinePlayerProps {
 
 // ─── Constants ───────────────────────────────────────────
 
-const VIDEASY_BASE = 'https://player.videasy.net';
-
 // How long the "focus pull" transition plays before the cover unmounts
-// and the loading/iframe layer takes over. Keep this in sync with the
+// and the loading/player layer takes over. Keep this in sync with the
 // duration classes below (duration-[420ms]).
 const TRANSITION_MS = 420;
 
 // ─── Component ───────────────────────────────────────────
 
+/**
+ * Ad-free player.
+ *
+ * Instead of embedding an external Videasy iframe (which injects third-party
+ * ads we cannot control), this component streams through our own server:
+ *   1. On play, it asks the backend for a stream URL (FFmpeg capture of the
+ *      Videasy source, re-served as MP4).
+ *   2. It renders our custom VideoPlayer with full controls — no ads.
+ *   3. Continue Watching + token earning are driven by real progress events.
+ */
 export function InlinePlayer({
   tmdbId,
   mediaType,
@@ -46,119 +60,89 @@ export function InlinePlayer({
   const { updateProgress } = useContinueWatching();
   const reportWatchProgress = useTokensStore((state) => state.reportWatchProgress);
 
-  // hasStarted gates the iframe entirely — nothing is mounted until the
-  // user commits to playing.
+  // hasStarted gates the player entirely — nothing is mounted until the
+  // user commits to playing. Stream info is fetched on play.
   const [hasStarted, setHasStarted] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false); // drives the focus-pull reveal
-  const [iframeLoaded, setIframeLoaded] = useState(false);
-  const [iframeError, setIframeError] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [streamInfo, setStreamInfo] = useState<{ url: string; protocol: StreamProtocol } | null>(null);
+  const [streamLoading, setStreamLoading] = useState(false);
+  const [streamError, setStreamError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // ─── Custom fullscreen toggle ─────────────────────────
-
-  const toggleContainerFullscreen = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    if (!document.fullscreenElement) {
-      el.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
-  }, []);
-
-  useEffect(() => {
-    const handleChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-    document.addEventListener('fullscreenchange', handleChange);
-    return () => document.removeEventListener('fullscreenchange', handleChange);
-  }, []);
 
   // ─── Accumulate watch time for token earning ──────────
   const accumulatedWatchRef = useRef(0);
   const lastReportedRef = useRef(0);
 
-  // ─── Build iframe URL ──────────────────────────────────
-
-  const iframeUrl =
-    mediaType === 'movie'
-      ? `${VIDEASY_BASE}/movie/${tmdbId}`
-      : `${VIDEASY_BASE}/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
-
   const backdropUrl = backdropPath ? getBackdropUrl(backdropPath, 'original') : undefined;
+  const apiBase = import.meta.env.VITE_API_BASE_URL || '';
 
-  // ─── Preconnect to Videasy for faster load ─────────────
-
+  // ─── Preconnect to API server for faster stream load ──
   useEffect(() => {
+    if (!apiBase) return;
+
     const preconnect = document.createElement('link');
     preconnect.rel = 'preconnect';
-    preconnect.href = VIDEASY_BASE;
+    preconnect.href = apiBase;
     preconnect.crossOrigin = 'anonymous';
     document.head.appendChild(preconnect);
 
-    const preload = document.createElement('link');
-    preload.rel = 'dns-prefetch';
-    preload.href = VIDEASY_BASE;
-    document.head.appendChild(preload);
+    const dnsPrefetch = document.createElement('link');
+    dnsPrefetch.rel = 'dns-prefetch';
+    dnsPrefetch.href = apiBase;
+    document.head.appendChild(dnsPrefetch);
 
     return () => {
       document.head.removeChild(preconnect);
-      document.head.removeChild(preload);
+      document.head.removeChild(dnsPrefetch);
     };
-  }, []);
+  }, [apiBase]);
 
-  // ─── Fallback progress tracking ────────────────────────
-  //
-  // The Videasy iframe may send structured postMessage events with
-  // timestamp & duration, but not all embeds do. This interval-based
-  // fallback writes progress every 15 seconds using wall-clock time
-  // so Continue Watching always shows something, and token earning
-  // still works for authenticated users.
+  // ─── Load stream URL from the backend ─────────────────
+  const loadStream = useCallback(async () => {
+    setStreamLoading(true);
+    setStreamError(false);
+    try {
+      const result =
+        mediaType === 'movie'
+          ? await getMovieManifest(tmdbId)
+          : await getTVManifest(tmdbId, season ?? 1, episode ?? 1);
 
-  const PLAYBACK_STARTED_REF = useRef(0); // when did the user hit play
-
-  // Mark playback start time once the iframe is visible
-  useEffect(() => {
-    if (hasStarted && PLAYBACK_STARTED_REF.current === 0) {
-      PLAYBACK_STARTED_REF.current = Date.now();
+      if (!result) {
+        setStreamError(true);
+        return;
+      }
+      setStreamInfo({ url: resolveStreamUrl(result.url), protocol: result.protocol });
+    } catch {
+      setStreamError(true);
+    } finally {
+      setStreamLoading(false);
     }
-  }, [hasStarted]);
+  }, [tmdbId, mediaType, season, episode]);
 
-  // Polling fallback — saves continue watching progress every 15 s
-  useEffect(() => {
-    if (!hasStarted || !tmdbId) return;
+  // ─── Progress + token earning via real player events ──
+  const handleProgress = useCallback(
+    (currentTime: number, duration: number) => {
+      if (!tmdbId || duration <= 0) return;
 
-    const fallbackInterval = setInterval(() => {
-      const elapsed = (Date.now() - PLAYBACK_STARTED_REF.current) / 1000; // seconds
-      // Estimate duration as 2h for movies, 45min for TV by default
-      const estimatedDuration = mediaType === 'movie' ? 7200 : 2700;
-      const pct = elapsed / estimatedDuration;
-
-      if (pct > 0.02 && pct < 0.95) {
-        updateProgress(
-          mediaType,
-          tmdbId,
-          {
-            title,
-            progress: elapsed,
-            duration: estimatedDuration,
-            posterPath: posterPath || null,
-            backdropPath: backdropPath || null,
-            season: mediaType === 'tv' ? season : undefined,
-            episode: mediaType === 'tv' ? episode : undefined,
-          },
-        );
+      const pct = currentTime / duration;
+      if (pct > 0.01 && pct < 0.95) {
+        updateProgress(mediaType, tmdbId, {
+          title,
+          progress: currentTime,
+          duration,
+          posterPath: posterPath || null,
+          backdropPath: backdropPath || null,
+          season: mediaType === 'tv' ? season : undefined,
+          episode: mediaType === 'tv' ? episode : undefined,
+        });
       }
 
       // Token earning
       if (user) {
-        const elapsedSinceLast = elapsed - lastReportedRef.current;
+        const elapsedSinceLast = currentTime - lastReportedRef.current;
         if (elapsedSinceLast >= TOKEN_EARN_INTERVAL) {
           accumulatedWatchRef.current += elapsedSinceLast;
-          lastReportedRef.current = elapsed;
+          lastReportedRef.current = currentTime;
           reportWatchProgress(accumulatedWatchRef.current).then((result) => {
             accumulatedWatchRef.current = 0;
             if (result.tokensEarned > 0) {
@@ -167,102 +151,30 @@ export function InlinePlayer({
           });
         }
       }
-    }, 15000);
+    },
+    [tmdbId, mediaType, title, season, episode, posterPath, backdropPath, user, updateProgress, reportWatchProgress],
+  );
 
-    return () => clearInterval(fallbackInterval);
-  }, [hasStarted, tmdbId, mediaType, title, season, episode, posterPath, backdropPath, user, updateProgress, reportWatchProgress]);
+  const handleEnded = useCallback(() => {
+    onEnded?.();
+  }, [onEnded]);
 
-  // ─── Listen for Videasy postMessage events (progress) ──
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (typeof event.origin !== 'string' || !event.origin.includes('videasy')) return;
-
-      const payload = event.data;
-      if (!payload || typeof payload !== 'object') return;
-
-      const data = 'data' in payload && typeof payload.data === 'object' ? payload.data : payload;
-      if (!data || typeof data !== 'object') return;
-
-      const record = data as Record<string, unknown>;
-      const timestamp = typeof record.timestamp === 'number' ? record.timestamp : undefined;
-      const duration = typeof record.duration === 'number' ? record.duration : undefined;
-
-      if (timestamp === undefined && duration === undefined) return;
-
-      // Only use videasy messages if they actually send meaningful data
-      if (tmdbId && typeof timestamp === 'number' && typeof duration === 'number' && duration > 0) {
-        const pct = timestamp / duration;
-        if (pct > 0.01 && pct < 0.95) {
-          updateProgress(
-            mediaType,
-            tmdbId,
-            {
-              title,
-              progress: timestamp,
-              duration,
-              posterPath: posterPath || null,
-              backdropPath: backdropPath || null,
-              season: mediaType === 'tv' ? season : undefined,
-              episode: mediaType === 'tv' ? episode : undefined,
-            },
-          );
-        }
-
-        if (duration - timestamp <= 2) {
-          updateProgress(
-            mediaType,
-            tmdbId,
-            {
-              title,
-              progress: 1,
-              duration,
-              posterPath: posterPath || null,
-              backdropPath: backdropPath || null,
-              season: mediaType === 'tv' ? season : undefined,
-              episode: mediaType === 'tv' ? episode : undefined,
-            },
-          );
-          onEnded?.();
-        }
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [tmdbId, mediaType, title, season, episode, posterPath, backdropPath, updateProgress, onEnded]);
-
-  // ─── Handle iframe events ─────────────────────────────
-
-  const handleIframeLoad = useCallback(() => {
-    setIframeLoaded(true);
-    setIframeError(false);
-  }, []);
-
-  const handleIframeError_ = useCallback(() => {
-    setIframeError(true);
-    setIframeLoaded(true);
-  }, []);
-
-  // ─── Start playback: focus-pull the cover, then mount iframe ──
-
+  // ─── Start playback: focus-pull the cover, fetch stream ──
   const handlePlayClick = useCallback(() => {
     setIsTransitioning(true);
+    setHasStarted(true);
     // Reset token tracking when playback starts
     lastReportedRef.current = 0;
     accumulatedWatchRef.current = 0;
-    // Let the focus-pull play out before the cover fully unmounts and
-    // the loading/iframe layer takes over.
-    window.setTimeout(() => setHasStarted(true), TRANSITION_MS);
-  }, []);
+    // Ask the server for the ad-free stream URL
+    loadStream();
+    // Keep the transition state for the visual cover reveal.
+    window.setTimeout(() => setIsTransitioning(false), TRANSITION_MS);
+  }, [loadStream]);
 
   const handleRetry = useCallback(() => {
-    setIframeLoaded(false);
-    setIframeError(false);
-    if (iframeRef.current) {
-      iframeRef.current.src = iframeUrl + (resumeSeconds ? `?progress=${Math.floor(resumeSeconds)}` : '');
-    }
-  }, [iframeUrl, resumeSeconds]);
+    loadStream();
+  }, [loadStream]);
 
   const resumeLabel = resumeSeconds && resumeSeconds > 0
     ? `${Math.floor(resumeSeconds / 60)}:${String(Math.floor(resumeSeconds % 60)).padStart(2, '0')}`
@@ -272,9 +184,6 @@ export function InlinePlayer({
 
   return (
     <>
-      <link rel="preconnect" href={VIDEASY_BASE} crossOrigin="anonymous" />
-      <link rel="dns-prefetch" href={VIDEASY_BASE} />
-
       <div
         ref={containerRef}
         className="relative w-full h-56 min-[400px]:h-64 sm:h-72 md:h-96 lg:h-auto lg:aspect-video rounded-glass-xl overflow-hidden group bg-black"
@@ -348,7 +257,8 @@ export function InlinePlayer({
           />
         )}
 
-        {hasStarted && !iframeLoaded && !iframeError && (
+        {/* ── Loading state: fetching the ad-free stream URL ── */}
+        {hasStarted && streamLoading && !streamInfo && !streamError && (
           <div className="absolute inset-0 z-10 animate-fade-in">
             {backdropUrl && (
               <img
@@ -370,7 +280,8 @@ export function InlinePlayer({
           </div>
         )}
 
-        {hasStarted && iframeError && (
+        {/* ── Error state with retry ── */}
+        {hasStarted && streamError && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface-dark/90 backdrop-blur-sm">
             <div className="text-center px-6">
               <div className="w-14 h-14 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-4">
@@ -395,48 +306,24 @@ export function InlinePlayer({
           </div>
         )}
 
-        {hasStarted && (
-          <iframe
-            ref={iframeRef}
-            src={iframeUrl + (resumeSeconds ? `?progress=${Math.floor(resumeSeconds)}` : '')}
-            className={`absolute inset-0 w-full h-full border-0 transition-opacity duration-500 ${
-              iframeLoaded && !iframeError ? 'opacity-100 z-20' : 'opacity-0 z-0'
-            }`}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            title={title || 'Video player'}
-            loading="eager"
-            onLoad={handleIframeLoad}
-            onError={handleIframeError_}
-          />
-        )}
-
-        {/* ── Custom Fullscreen Button ── */}
-        {hasStarted && iframeLoaded && !iframeError && (
-          <button
-            type="button"
-            onClick={toggleContainerFullscreen}
-            className={cn(
-              'absolute top-3 right-3 z-30',
-              'w-9 h-9 rounded-lg flex items-center justify-center',
-              'bg-black/40 backdrop-blur-sm border border-white/10',
-              'opacity-0 group-hover:opacity-100 transition-opacity duration-200',
-              'hover:bg-black/60 hover:border-white/20',
-            )}
-            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          >
-            {isFullscreen ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
-                <path d="M8 3v3a2 2 0 01-2 2H3m18 0h-3a2 2 0 01-2-2V3m0 18v-3a2 2 0 012-2h3M3 16h3a2 2 0 012 2v3" />
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
-                <path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3" />
-              </svg>
-            )}
-          </button>
+        {/* ── Ad-free player (custom VideoPlayer, no third-party iframe) ── */}
+        {hasStarted && streamInfo && !streamError && (
+          <div className="absolute inset-0 z-20">
+            <VideoPlayer
+              streamUrl={streamInfo.url}
+              streamProtocol={streamInfo.protocol}
+              title={title}
+              posterUrl={backdropUrl ?? undefined}
+              autoPlay
+              startTime={resumeSeconds}
+              onProgress={handleProgress}
+              onEnded={handleEnded}
+              className="w-full h-full max-h-full"
+            />
+          </div>
         )}
       </div>
     </>
   );
 }
+

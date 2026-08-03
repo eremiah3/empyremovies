@@ -82,6 +82,26 @@ export default function AdminUsersPage() {
     }
   };
 
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserDocument | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const handleDeleteUser = async () => {
+    if (!confirmDeleteUser) return;
+    setDeleteLoading(true);
+    try {
+      await adminService.deleteUser(confirmDeleteUser.uid);
+      setConfirmDeleteUser(null);
+      setSelectedUser(null);
+      setActionMessage('User permanently deleted.');
+      await fetchUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete user');
+      setConfirmDeleteUser(null);
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex items-center justify-between mb-6">
@@ -260,11 +280,44 @@ export default function AdminUsersPage() {
               >
                 {selectedUser.blocked ? 'Reactivate User' : 'Suspend User'}
               </Button>
-              <div title="Account deletion isn't available yet — it requires a server-side cascade to remove Auth and Firestore data safely.">
-                <Button variant="danger" fullWidth disabled className="opacity-40 cursor-not-allowed">
+              <div title="Permanently removes the user's account, all subscriptions, and related data.">
+                <Button
+                  variant="danger"
+                  fullWidth
+                  onClick={() => setConfirmDeleteUser(selectedUser)}
+                  isLoading={actionLoading}
+                >
                   Delete User
                 </Button>
               </div>
+            </div>
+          </div>
+        )}
+      </GlassModal>
+
+      {/* Delete Confirmation Modal */}
+      <GlassModal
+        isOpen={!!confirmDeleteUser}
+        onClose={() => { if (!deleteLoading) setConfirmDeleteUser(null); }}
+        title="Delete User"
+        size="sm"
+      >
+        {confirmDeleteUser && (
+          <div className="space-y-4">
+            <p className="text-body text-text-secondary">
+              Are you sure you want to permanently delete{' '}
+              <span className="font-semibold text-text-primary">
+                {confirmDeleteUser.displayName || confirmDeleteUser.email}
+              </span>
+              ? This will remove their account, Firebase Auth record, subscriptions, transactions, and all related data. This action cannot be undone.
+            </p>
+            <div className="flex gap-3">
+              <Button variant="secondary" fullWidth onClick={() => setConfirmDeleteUser(null)} disabled={deleteLoading}>
+                Cancel
+              </Button>
+              <Button variant="danger" fullWidth onClick={handleDeleteUser} isLoading={deleteLoading}>
+                Yes, Delete
+              </Button>
             </div>
           </div>
         )}
