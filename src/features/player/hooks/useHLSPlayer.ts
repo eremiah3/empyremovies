@@ -7,9 +7,17 @@ interface UseHLSPlayerParams {
   streamUrl: string;
   protocol: StreamProtocol;
   autoPlay?: boolean;
+  /** TMDB original_language (yo, ja, en, …) — never site UI language */
+  preferredLanguage?: string;
   onReady?: () => void;
   onError?: (error: string) => void;
   onQualityChange?: (qualities: QualityOption[]) => void;
+}
+
+export interface AudioTrackOption {
+  index: number;
+  name: string;
+  lang: string;
 }
 
 interface UseHLSPlayerReturn {
@@ -17,29 +25,23 @@ interface UseHLSPlayerReturn {
   levels: QualityOption[];
   currentLevel: number;
   setLevel: (levelIndex: number) => void;
+  audioTracks: AudioTrackOption[];
+  currentAudioTrack: number;
+  setAudioTrack: (trackIndex: number) => void;
   destroy: () => void;
 }
 
-/**
- * Network-resilient hls.js configuration.
- *
- * The defaults are tuned for smooth streaming on fast, stable networks.
- * Here we deliberately:
- *   - Buffer a LOT more (up to ~150MB / 90s) so short network drops
- *     don't interrupt playback — the player just keeps playing from buffer.
- *   - Increase retry counts/delays on every request type so hls.js never
- *     gives up after one transient blip.
- *   - Keep ABR (adaptive bitrate) enabled with a conservative default so
- *     when bandwidth drops, hls.js downshifts quality instead of stalling.
- */
-const HLS_CONFIG: Partial<Hls["config"]> = {
+const HLS_CONFIG: Partial<Hls['config']> = {
   enableWorker: true,
   lowLatencyMode: false,
-  backBufferLength: 60,
-  maxBufferLength: 90,
-  maxBufferSize: 150 * 1000 * 1000, // 150MB
-  maxMaxBufferLength: 120,
-  // Retry every request aggressively — flaky networks get many chances.
+  backBufferLength: 90,
+  maxBufferLength: 120,
+  maxBufferSize: 200 * 1000 * 1000,
+  maxMaxBufferLength: 180,
+  maxBufferHole: 2.5,
+  startFragPrefetch: true,
+  appendErrorMaxRetry: 999,
+  liveSyncDurationCount: 3,
   manifestLoadingMaxRetry: 999,
   manifestLoadingRetryDelay: 1000,
   manifestLoadingTimeOut: 20000,
@@ -49,12 +51,9 @@ const HLS_CONFIG: Partial<Hls["config"]> = {
   fragLoadingMaxRetry: 999,
   fragLoadingRetryDelay: 500,
   fragLoadingTimeOut: 30000,
-  fragLoadingMaxRetryTimeout: 0, // never give up on retrying fragments
-  // If playback stalls, nudge a few times before declaring a problem.
+  fragLoadingMaxRetryTimeout: 0,
   nudgeMaxRetry: 10,
   nudgeOffset: 0.5,
-  // ABR — start at a conservative estimate and adapt fast so the
-  // player downshifts early when bandwidth drops. (VoD fast/slow decay.)
   abrEwmaDefaultEstimate: 500_000,
   abrEwmaFastVoD: 2,
   abrEwmaSlowVoD: 8,
@@ -62,24 +61,153 @@ const HLS_CONFIG: Partial<Hls["config"]> = {
   abrBandWidthUpFactor: 0.7,
 };
 
+const LANG_MAP: Record<string, string> = {
+  yo: 'yo',
+  yoruba: 'yo',
+  'yo-ng': 'yo',
+  ig: 'ig',
+  igbo: 'ig',
+  'ig-ng': 'ig',
+  ha: 'ha',
+  hausa: 'ha',
+  'ha-ng': 'ha',
+  en: 'en',
+  eng: 'en',
+  english: 'en',
+  'en-us': 'en',
+  'en-gb': 'en',
+  fr: 'fr',
+  fre: 'fr',
+  french: 'fr',
+  es: 'es',
+  spa: 'es',
+  spanish: 'es',
+  ja: 'ja',
+  jpn: 'ja',
+  japanese: 'ja',
+  ko: 'ko',
+  kor: 'ko',
+  korean: 'ko',
+  zh: 'zh',
+  chinese: 'zh',
+  hi: 'hi',
+  hindi: 'hi',
+  ar: 'ar',
+  arabic: 'ar',
+  pt: 'pt',
+  portuguese: 'pt',
+  de: 'de',
+  german: 'de',
+  it: 'it',
+  italian: 'it',
+  ru: 'ru',
+  russian: 'ru',
+  tr: 'tr',
+  turkish: 'tr',
+  sw: 'sw',
+  swahili: 'sw',
+};
+
+function normalizeLangClient(codeOrName: string | undefined | null): string {
+  if (!codeOrName) return '';
+  const key = codeOrName.toLowerCase().trim().replace(/_/g, '-');
+  if (Object.prototype.hasOwnProperty.call(LANG_MAP, key)) {
+    return LANG_MAP[key] as string;
+  }
+  const parts = key.split('-');
+  const base = parts[0] ?? '';
+  if (base && Object.prototype.hasOwnProperty.call(LANG_MAP, base)) {
+    return LANG_MAP[base] as string;
+  }
+  return base || key;
+}
+
+function trackMatchesPreferred(
+  track: { name?: string; lang?: string },
+  preferred: string,
+): boolean {
+  if (!preferred) return false;
+  const lang = normalizeLangClient(track.lang);
+  const name = normalizeLangClient(track.name);
+  const rawName = (track.name || '').toLowerCase();
+  return (
+    lang === preferred ||
+    name === preferred ||
+    rawName.includes(preferred) ||
+    (preferred === 'yo' && rawName.includes('yoruba')) ||
+    (preferred === 'ig' && rawName.includes('igbo')) ||
+    (preferred === 'ha' && rawName.includes('hausa')) ||
+    (preferred === 'ja' && rawName.includes('japan')) ||
+    (preferred === 'ko' && rawName.includes('korea')) ||
+    (preferred === 'fr' && rawName.includes('french')) ||
+    (preferred === 'es' && (rawName.includes('spanish') || rawName.includes('castell')))
+  );
+}
+
+/**
+ * Prefer TMDB original language. Never treat English as universal default
+ * for non-English titles.
+ */
+function pickPreferredAudioTrack(
+  tracks: Array<{ name?: string; lang?: string }>,
+  preferredLanguage?: string,
+): number {
+  if (tracks.length <= 1) return 0;
+  const preferred = normalizeLangClient(preferredLanguage);
+  if (!preferred) return 0;
+
+  const exact = tracks.findIndex((t) => trackMatchesPreferred(t, preferred));
+  if (exact !== -1) return exact;
+
+  if (preferred !== 'en') {
+    const nonEn = tracks.findIndex((t) => {
+      const l = normalizeLangClient(t.lang) || normalizeLangClient(t.name);
+      return Boolean(l) && l !== 'en';
+    });
+    if (nonEn !== -1) {
+      console.warn(
+        `[HLS] No exact match for "${preferred}"; using non-English track "${tracks[nonEn]?.name ?? ''}"`,
+      );
+      return nonEn;
+    }
+    console.warn(
+      `[HLS] Preferred language "${preferred}" not found in tracks:`,
+      tracks.map((t) => `${t.name ?? ''}/${t.lang ?? ''}`),
+    );
+  }
+  return 0;
+}
+
 export function useHLSPlayer({
   videoRef,
   streamUrl,
   protocol,
   autoPlay = true,
+  preferredLanguage,
   onReady,
   onError,
   onQualityChange,
 }: UseHLSPlayerParams): UseHLSPlayerReturn {
   const hlsRef = useRef<Hls | null>(null);
   const [levels, setLevels] = useState<QualityOption[]>([]);
-  const [currentLevel, setCurrentLevel] = useState(-1); // -1 = auto
+  const [currentLevel, setCurrentLevel] = useState(-1);
+  const [audioTracks, setAudioTracks] = useState<AudioTrackOption[]>([]);
+  const [currentAudioTrack, setCurrentAudioTrack] = useState(-1);
+  const audioTrackLockedRef = useRef(false);
+
+  const onReadyRef = useRef(onReady);
+  const onErrorRef = useRef(onError);
+  const onQualityChangeRef = useRef(onQualityChange);
+  onReadyRef.current = onReady;
+  onErrorRef.current = onError;
+  onQualityChangeRef.current = onQualityChange;
 
   const destroy = useCallback(() => {
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
+    audioTrackLockedRef.current = false;
   }, []);
 
   const setLevel = useCallback((levelIndex: number) => {
@@ -89,15 +217,23 @@ export function useHLSPlayer({
     }
   }, []);
 
+  const setAudioTrack = useCallback((trackIndex: number) => {
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = trackIndex;
+      setCurrentAudioTrack(trackIndex);
+    }
+  }, []);
+
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !streamUrl) return;
+
+    audioTrackLockedRef.current = false;
 
     const resolvedStreamUrl = streamUrl.startsWith('http')
       ? streamUrl
       : new URL(streamUrl, window.location.origin).toString();
 
-    // For non-HLS (direct MP4), just set the src with automatic retry on error
     if (protocol !== 'hls') {
       let mp4RetryCount = 0;
       const MAX_MP4_RETRIES = 5;
@@ -105,130 +241,138 @@ export function useHLSPlayer({
       const loadDirect = () => {
         video.src = resolvedStreamUrl;
         video.load();
-        if (autoPlay) {
-          video.play().catch(() => {});
-        }
+        if (autoPlay) video.play().catch(() => {});
       };
 
       const handleDirectError = () => {
         if (mp4RetryCount >= MAX_MP4_RETRIES) {
-          onError?.('Video failed to load after multiple attempts');
+          onErrorRef.current?.('Video failed to load after multiple attempts');
           return;
         }
         mp4RetryCount += 1;
-        console.warn(`[Player] Direct video error, retrying (${mp4RetryCount})...`);
         window.setTimeout(loadDirect, 1000 * mp4RetryCount);
       };
 
       video.addEventListener('error', handleDirectError);
       loadDirect();
-      onReady?.();
+      onReadyRef.current?.();
 
       return () => {
         video.removeEventListener('error', handleDirectError);
       };
     }
 
-    // Check if native HLS support (Safari)
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = resolvedStreamUrl;
       if (autoPlay) {
         video.load();
         video.play().catch(() => {});
       }
-      onReady?.();
+      onReadyRef.current?.();
       return;
     }
 
-    // Use hls.js for HLS streaming
     if (!Hls.isSupported()) {
-      onError?.('HLS playback is not supported on this browser');
+      onErrorRef.current?.('HLS playback is not supported on this browser');
       return;
     }
 
     const hls = new Hls(HLS_CONFIG);
-
     hlsRef.current = hls;
 
+    let networkRecoveryCount = 0;
+    let fatalReloadCount = 0;
+
     hls.on(Hls.Events.MEDIA_ATTACHED, () => {
-      console.log('[HLS] Media attached');
       hls.loadSource(resolvedStreamUrl);
       if (autoPlay) {
-        video.load();
-        video.play().catch(() => {
-          console.warn('[HLS] Autoplay blocked or failed on attach:', video.currentSrc);
-        });
+        video.play().catch(() => {});
       }
     });
 
-    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-      console.log(`[HLS] Manifest parsed: ${data.levels.length} levels`);
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
+      const tracks: AudioTrackOption[] = (data.audioTracks || []).map((t, idx) => ({
+        index: idx,
+        name: t.name || `Track ${idx + 1}`,
+        lang: t.lang || '',
+      }));
+      setAudioTracks(tracks);
 
+      if (!audioTrackLockedRef.current && tracks.length > 0) {
+        audioTrackLockedRef.current = true;
+        const preferredIndex = pickPreferredAudioTrack(tracks, preferredLanguage);
+        const selected = tracks[preferredIndex];
+        console.log(
+          `[HLS] TMDB preferred=${preferredLanguage || 'n/a'} tracks=${tracks
+            .map((t) => `${t.name}/${t.lang}`)
+            .join(', ')} → selected "${selected?.name ?? ''}"`,
+        );
+        hls.audioTrack = preferredIndex;
+        setCurrentAudioTrack(preferredIndex);
+      }
+    });
+
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
+      setCurrentAudioTrack(data.id);
+    });
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
       const qualityLevels = data.levels.map((level, idx) => ({
         value: String(idx),
         label: level.height ? `${level.height}p` : `Quality ${idx}`,
         height: level.height || 0,
       }));
-
       setLevels(qualityLevels);
-      onQualityChange?.(qualityLevels);
+      onQualityChangeRef.current?.(qualityLevels);
 
       if (autoPlay) {
-        video.play().catch((error) => {
-          console.warn('[HLS] Autoplay blocked or failed:', error);
-        });
+        video.play().catch(() => {});
       }
-
-      onReady?.();
+      onReadyRef.current?.();
     });
-
-    // ─── Network-resilient error recovery ───────────────
-    //
-    // The player NEVER gives up on transient network errors. Whenever a
-    // fatal NETWORK_ERROR fires we simply restart the load after a short
-    // back-off. hls.js continues from buffered content, so if the user has
-    // 30-90s buffered the video never even blinks during short drops.
-    let networkRecoveryCount = 0;
-    let fatalReloadCount = 0;
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return;
 
-      console.error('[HLS] Error:', data.type, data.details);
-
       switch (data.type) {
         case Hls.ErrorTypes.NETWORK_ERROR:
           networkRecoveryCount += 1;
-          // Back off slowly (0.5s → 5s max) so we don't hammer the CDN,
-          // then restart loading. This can repeat forever — the video will
-          // resume as soon as the network comes back.
-          console.warn(`[HLS] Network error (attempt ${networkRecoveryCount}), restarting load...`);
+          if (hls.currentLevel > 0) {
+            hls.currentLevel = Math.max(hls.currentLevel - 1, 0);
+          }
           window.setTimeout(() => {
             if (hlsRef.current !== hls) return;
-            hls.startLoad();
+            try {
+              hls.recoverMediaError();
+              hls.startLoad();
+              video.play().catch(() => {});
+            } catch {
+              /* ignore */
+            }
           }, Math.min(500 * networkRecoveryCount, 5000));
           break;
 
         case Hls.ErrorTypes.MEDIA_ERROR:
-          console.warn('[HLS] Media error, trying to recover...');
-          hls.recoverMediaError();
+          try {
+            hls.recoverMediaError();
+            hls.startLoad();
+          } catch {
+            /* ignore */
+          }
           break;
 
         default:
-          // Non-recoverable error (e.g. manifest parse) — reload the entire
-          // stream from scratch a few times before giving up.
           fatalReloadCount += 1;
           if (fatalReloadCount > 5) {
-            console.error('[HLS] Giving up after repeated fatal errors');
-            onError?.(`Playback failed: ${data.details || data.type}`);
+            onErrorRef.current?.(`Playback failed: ${data.details || data.type}`);
             destroy();
             return;
           }
-          console.warn(`[HLS] Fatal error (attempt ${fatalReloadCount}), reloading source...`);
           window.setTimeout(() => {
             if (hlsRef.current !== hls) return;
             hls.loadSource(resolvedStreamUrl);
             hls.startLoad();
+            video.play().catch(() => {});
           }, 1500);
           break;
       }
@@ -238,19 +382,39 @@ export function useHLSPlayer({
       setCurrentLevel(data.level);
     });
 
+    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      networkRecoveryCount = 0;
+    });
+
+    const handleStalled = () => {
+      if (video.paused || hlsRef.current !== hls) return;
+      hls.startLoad();
+      window.setTimeout(() => {
+        if (hlsRef.current !== hls || video.paused) return;
+        video.play().catch(() => {});
+      }, 500);
+    };
+
+    video.addEventListener('stalled', handleStalled);
+    video.addEventListener('abort', handleStalled);
     hls.attachMedia(video);
 
     return () => {
+      video.removeEventListener('stalled', handleStalled);
+      video.removeEventListener('abort', handleStalled);
       destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [streamUrl, protocol]);
+  }, [streamUrl, protocol, autoPlay, preferredLanguage, destroy]);
 
   return {
     hlsRef,
     levels,
     currentLevel,
     setLevel,
+    audioTracks,
+    currentAudioTrack,
+    setAudioTrack,
     destroy,
   };
 }

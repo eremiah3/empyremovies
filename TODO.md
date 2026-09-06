@@ -24,9 +24,18 @@
 - **Files**: `src/features/movie-details/components/MovieDetailsPage.tsx`, `src/features/movie-details/components/TVDetailsPage.tsx`, `src/features/streaming/components/DownloadButton.tsx`, `src/features/streaming/services/downloaderService.ts`
 - **Fix**: `estimateSizeBytes()` uses bitrate-based formula (1080p: 8Mbps+128kbps, 720p: 4Mbps+128kbps, 480p: 1.5Mbps+96kbps, 360p: 800kbps+64kbps); detail pages pass `runtimeMinutes`/`episodeRuntimeMinutes` from TMDB; DownloadButton forwards them → `formatFileSize()` displays real MB/GB
 
+### 6. DASH player hook running on HLS streams (Playback Error)
+- **Files**: `src/features/player/hooks/useDASHPlayer.ts`, `src/features/player/hooks/useHLSPlayer.ts`, `src/features/player/components/VideoPlayer.tsx`
+- **Root cause**: Both `useHLSPlayer` and `useDASHPlayer` hooks ran unconditionally in `VideoPlayer.tsx`, regardless of the stream protocol. When playing an HLS stream (the most common case), `useDASHPlayer` also initialized dash.js with the HLS playlist URL. dash.js tried to parse the M3U8 playlist as a DASH MPD (XML) manifest, failed with a `manifestError`, and called `onError` → `setError()` → status became `'error'` → "Playback Error" overlay appeared — even though hls.js was playing the video correctly.
+- **Fix**:
+  - `useDASHPlayer.ts`: Added `protocol: StreamProtocol` parameter; added early return `if (protocol !== 'dash') return;` so dash.js only initializes for actual DASH streams. Added `protocol` to the `useEffect` dependency array.
+  - `useHLSPlayer.ts`: Added early return `if (protocol === 'dash') return;` so hls.js doesn't try to parse DASH manifests as HLS.
+  - `VideoPlayer.tsx`: Pass `protocol: streamProtocol` to `useDASHPlayer` so it knows which protocol to handle.
+
 ## Verification
 - [x] Server TypeScript compiles clean (`npx tsc --noEmit` → exit 0)
-- [x] Frontend Vite build clean (3.68s, 0 errors)
+- [x] Frontend TypeScript compiles clean (`npx tsc --noEmit -p tsconfig.app.json` → TSC_SUCCESS)
+- [x] Frontend Vite build clean (8.12s, 0 errors)
 - [x] `GET /api/health` → `{"status":"ok"}` (server running on port 3001)
 - [x] `GET /api/stream/play/movie/550` → **proxied** HLS URL (`/api/stream/proxy/hls/movie/550`, 1080p, protocol: hls)
 - [x] `GET /api/stream/proxy/hls/movie/550` → rewritten HLS playlist (HTTP 200) with proxied segment URLs
@@ -37,6 +46,7 @@
 - [x] Server crash fix: `body.on('error')` handler + `res.on('close') → body.destroy()` prevents Node crash on aborted streams
 - [x] Port proxy: Vite dev server proxies `/api` → `http://localhost:3001`
 - [x] Empty `href=""` warning: no matches found in `src/` (already resolved)
+- [x] DASH/HLS player conflict: `useDASHPlayer` only initializes for `protocol === 'dash'`; `useHLSPlayer` skips DASH; `VideoPlayer` passes `streamProtocol` to both hooks
 
 ## Key Fix: Playback now uses the proxied HLS URL (CORS fix)
 - **File**: `server/src/routes/stream.ts`
@@ -56,4 +66,6 @@
 11. `src/features/movie-details/components/MovieDetailsPage.tsx` — runtimeMinutes prop
 12. `src/features/movie-details/components/TVDetailsPage.tsx` — episodeRuntimeMinutes prop
 13. `src/features/streaming/components/DownloadButton.tsx` — runtimeMinutes/episodeRuntimeMinutes props
-
+14. `src/features/player/hooks/useDASHPlayer.ts` — added `protocol` param + early return for non-DASH
+15. `src/features/player/hooks/useHLSPlayer.ts` — added early return for DASH protocol
+16. `src/features/player/components/VideoPlayer.tsx` — pass `streamProtocol` to `useDASHPlayer`

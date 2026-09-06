@@ -1,6 +1,8 @@
+import type { AudioTrackOption } from '@/features/player/hooks/useHLSPlayer';
+
 // ─── Stream Types ──────────────────────────────────────────
 
-export type StreamProtocol = 'hls' | 'dash' | 'mp4' | 'webm';
+export type StreamProtocol = 'hls' | 'dash' | 'mp4' | 'webm' | 'embed';
 
 export interface StreamSource {
   url: string;
@@ -21,6 +23,8 @@ export interface StreamPlayResponse {
   subtitles?: Array<{ file?: string; label?: string; kind?: string }>;
   /** Fallback embed URL if the primary source fails to play (e.g. vidsrc.to) */
   fallbackUrl?: string;
+  /** TMDB original_language — drives audio track selection (yo, ja, en, …) */
+  originalLanguage?: string | null;
 }
 
 export interface StreamDiscoverResponse {
@@ -46,6 +50,32 @@ export interface SubtitlesResponse {
   status: 'found' | 'not_found';
   tracks: SubtitleTrack[];
   error?: string;
+}
+
+// ─── Episode Selector Types ────────────────────────────────
+
+/**
+ * Minimal episode metadata used by the in-player episode selector panel.
+ */
+export interface EpisodeSelectorEpisode {
+  id: number;
+  name: string;
+  overview: string | null;
+  stillPath: string | null;
+  airDate: string | null;
+  episodeNumber: number;
+  seasonNumber: number;
+  runtime: number | null;
+}
+
+/**
+ * Season summary used by the episode selector's dropdown.
+ */
+export interface EpisodeSelectorSeason {
+  id: number;
+  seasonNumber: number;
+  name: string;
+  episodeCount: number;
 }
 
 // ─── Player State Types ───────────────────────────────────
@@ -90,6 +120,16 @@ export interface VideoPlayerProps {
   autoPlay?: boolean;
   startTime?: number;
   subtitleTracks?: SubtitleTrack[];
+  /** TMDB original_language (yo, ja, en, …) — not site UI language */
+  preferredLanguage?: string;
+  /** TV series seasons for the episode selector (movie = undefined → no Episodes button) */
+  seriesSeasons?: EpisodeSelectorSeason[];
+  /** Episodes for the currently selected season (TV only) */
+  seriesEpisodes?: EpisodeSelectorEpisode[];
+  /** Called when the user selects an episode from the panel */
+  onEpisodeSelect?: (seasonNumber: number, episodeNumber: number) => void;
+  /** Resume progress for a specific episode (seconds) */
+  episodeProgress?: Record<string, number>;
   onProgress?: (currentTime: number, duration: number) => void;
   onEnded?: () => void;
   onError?: (error: string) => void;
@@ -110,6 +150,17 @@ export interface PlayerControlsProps {
   currentQuality: string | 'auto';
   subtitleTracks: SubtitleTrack[];
   activeSubtitle: string | null;
+  /** Audio tracks — only populated when the stream offers more than one */
+  audioTracks: AudioTrackOption[];
+  currentAudioTrack: number;
+  onAudioTrackChange: (trackIndex: number) => void;
+  /** TV series episodes (movie = undefined → no Episodes button) */
+  seriesSeasons?: EpisodeSelectorSeason[];
+  seriesEpisodes?: EpisodeSelectorEpisode[];
+  currentSeason?: number;
+  currentEpisode?: number;
+  onEpisodeSelect?: (seasonNumber: number, episodeNumber: number) => void;
+  episodeProgress?: Record<string, number>;
   onPlay: () => void;
   onPause: () => void;
   onSeek: (time: number) => void;
@@ -121,4 +172,3 @@ export interface PlayerControlsProps {
   onQualityChange: (quality: string | 'auto') => void;
   onSubtitleChange: (trackId: string | null) => void;
 }
-

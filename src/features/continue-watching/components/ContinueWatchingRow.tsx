@@ -5,8 +5,9 @@ import { getPosterUrl, getFallbackPoster } from '@/shared/utils/imageHelpers';
 import { Skeleton } from '@/shared/components/Skeleton';
 
 export function ContinueWatchingRow() {
-  const { items, loading, error, removeItem } = useContinueWatching();
+  const { items, loading, error, removeItem, clearAll } = useContinueWatching();
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   if (loading) {
     return (
@@ -29,15 +30,31 @@ export function ContinueWatchingRow() {
     e.preventDefault();
     e.stopPropagation();
     setRemovingId(item.id);
-    removeItem(item.mediaType, item.mediaId, item.season, item.episode);
+    removeItem(item.mediaType, item.mediaId, item.season ?? undefined, item.episode ?? undefined);
     setTimeout(() => setRemovingId(null), 300);
+  };
+
+  const handleClearAll = async () => {
+    setClearing(true);
+    await clearAll();
+    setClearing(false);
   };
 
   return (
     <section>
-      <h2 className="text-display-sm font-display font-semibold text-text-primary mb-4">
-        Continue Watching
-      </h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-display-sm font-display font-semibold text-text-primary">
+          Continue Watching
+        </h2>
+        <button
+          type="button"
+          onClick={handleClearAll}
+          disabled={clearing}
+          className="text-body-xs text-text-muted hover:text-red-300 transition-colors px-2 py-1 -m-1 rounded disabled:opacity-50"
+        >
+          {clearing ? 'Clearing…' : 'Clear all'}
+        </button>
+      </div>
       <div className="flex gap-3 overflow-x-auto scrollbar-hide pb-2">
         {items.map((item) => (
           <Link
@@ -69,13 +86,13 @@ export function ContinueWatchingRow() {
                   <path d="M8 5v14l11-7z" />
                 </svg>
               </div>
-              {/* Remove button */}
-              <div className="absolute top-1.5 right-1.5 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+              {/* Remove button — always visible on touch, hover-revealed on desktop, larger hit target */}
+              <div className="absolute top-1.5 right-1.5 z-20 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200">
                 <button
                   type="button"
                   onClick={(e) => handleRemove(e, item)}
                   disabled={removingId === item.id}
-                  className="p-1 rounded-full bg-black/50 backdrop-blur-sm border border-white/10 hover:bg-red-500/40 hover:border-red-500/50 transition-all text-white/70 hover:text-red-300"
+                  className="p-2 -m-1 rounded-full bg-black/50 backdrop-blur-sm border border-white/10 hover:bg-red-500/40 hover:border-red-500/50 transition-all text-white/70 hover:text-red-300 disabled:opacity-50"
                   title="Remove from Continue Watching"
                   aria-label="Remove from Continue Watching"
                 >
@@ -98,4 +115,3 @@ export function ContinueWatchingRow() {
     </section>
   );
 }
-

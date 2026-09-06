@@ -1,9 +1,9 @@
 /**
  * Subtitle Service
  *
- * Fetches subtitles from OpenSubtitles for video content.
- * Subtitles are fetched and served as SRT or VTT format for the
- * custom video player.
+ * Fetches subtitles from OpenSubtitles for video content, and normalizes
+ * any subtitle source (raw VTT or HLS subtitle media playlist) into a
+ * single playable WebVTT file served through our own proxy.
  */
 
 import { env } from '../config.js';
@@ -212,3 +212,75 @@ export async function fetchSubtitleContent(url: string): Promise<string | null> 
   }
 }
 
+/**
+ * Resolve a subtitle source into a single playable WebVTT string.
+ *
+ * Handles two upstream shapes:
+ *  - Direct .vtt files: fetched and returned as-is.
+ *  - HLS subtitle media playlists (.m3u8 listing .vtt segments, as returned
+ *    by Tubi/Pluto's HLS manifests): fetched, segment URLs resolved against
+ *    the playlist's own URL, each segment fetched, and all cues concatenated
+ *    under a single WEBVTT header.
+ *
+ * Returns null if the source can't be resolved into valid WebVTT, so the
+ * caller can skip that track instead of serving something unplayable.
+ */
+export async function resolvePlayableVtt(sourceUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(sourceUrl, {
+      headers: { 'User-Agent': 'ETMovies v1.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const body = await res.text();
+
+    // Case 1: already WebVTT — pass through unchanged.
+    if (body.trim().startsWith('WEBVTT')) {
+      return body;
+    }
+
+    // Case 2: HLS subtitle media playlist — pull segment URLs and merge
+    // their cues into one WebVTT file. FFmpeg/hls.js aren't involved here;
+    // this is purely for feeding the browser's native <track> element,
+    // which can only parse a single flat WebVTT document.
+    if (body.includes('#EXTM3U')) {
+      const lines = body.split('\n');
+      const segmentUrls: string[] = [];
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        segmentUrls.push(new URL(trimmed, sourceUrl).href);
+      }
+      if (segmentUrls.length === 0) return null;
+
+      let merged = 'WEBVTT\n\n';
+      let mergedAny = false;
+      for (const segUrl of segmentUrls) {
+        try {
+          const segRes = await fetch(segUrl, {
+            headers: { 'User-Agent': 'ETMovies v1.0' },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!segRes.ok) continue;
+          const segBody = await segRes.text();
+          // Strip each segment's own WEBVTT header before concatenating,
+          // so we don't end up with multiple "WEBVTT" markers mid-file.
+          const cues = segBody.replace(/^WEBVTT[^\n]*\n+/, '');
+          if (cues.trim()) {
+            merged += cues.trim() + '\n\n';
+            mergedAny = true;
+          }
+        } catch {
+          // Skip a bad segment, keep the rest — a few missing cues is
+          // better than failing the whole track.
+        }
+      }
+      return mergedAny ? merged.trim() + '\n' : null;
+    }
+
+    return null;
+  } catch (err) {
+    console.warn('[Subtitles] resolvePlayableVtt error:', (err as Error)?.message ?? err);
+    return null;
+  }
+}

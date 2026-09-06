@@ -19,7 +19,10 @@ import type {
 // (see vite.config.ts), so a relative base keeps everything working
 // regardless of which port the Express server runs on.
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const TIMEOUT = 35_000;
+// 20s — the server now tries Tubi + Pluto in parallel (5s) then falls
+// back to Videasy (up to 15s). 20s gives the full chain enough time
+// without making the user wait too long.
+const TIMEOUT = 20_000;
 
 // ─── Videasy Stream Discovery ─────────────────────────────
 
@@ -131,6 +134,7 @@ export async function getTVPlayStream(
 
 /**
  * Get available subtitles for content.
+ * Always uses OpenSubtitles — no embedded Videasy subtitle tracks.
  */
 export async function getSubtitles(
   tmdbId: number,

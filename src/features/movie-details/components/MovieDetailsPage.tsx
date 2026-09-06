@@ -182,6 +182,7 @@ export default function MovieDetailsPage() {
                 mediaType="movie"
                 title={movie.title}
                 runtimeMinutes={movie.runtime || 120}
+                onPlayHere={() => setShowPlayer(true)}
               />
 
               {user && (

@@ -1,18 +1,8 @@
 /**
  * Streaming Routes
  *
- * API endpoints for streaming video content through our custom player.
- * FFmpeg captures video from Videasy's embed player in real-time and
- * streams it as MP4 to our custom HLS.js/VideoPlayer.
- *
- * Endpoints:
- *   GET /api/stream/videasy/movie/:tmdbId        — Discover available streams
- *   GET /api/stream/videasy/tv/:tmdbId/:season/:episode  — Discover TV streams
- *   GET /api/stream/play/movie/:tmdbId           — Get stream URL (aliased)
- *   GET /api/stream/play/tv/:tmdbId/:season/:episode     — Get TV stream URL
- *   GET /api/stream/capture/videasy/movie/:tmdbId        — Stream a movie (real-time FFmpeg)
- *   GET /api/stream/capture/videasy/tv/:tmdbId/:season/:episode  — Stream TV (real-time FFmpeg)
- *   GET /api/stream/subtitles/:tmdbId            — Get subtitles
+ * Primary: Videasy HLS/DASH (with TMDB original_language → primaryLanguage).
+ * Fallback: Vidsrc embed when Videasy has no playable source.
  */
 
 import { Router } from 'express';
@@ -25,11 +15,9 @@ import {
   formatVideasyResponse,
 } from '../services/videasyCaptureService.js';
 import { resolveVideasySources, pickBestHls } from '../services/videasySourceService.js';
-import { getSubtitles } from '../services/subtitleService.js';
+import { resolvePlayableVtt, getSubtitles } from '../services/subtitleService.js';
 
 const router = Router();
-
-// ─── HLS Proxy helpers (real Videasy sources) ──────────
 
 const PROXY_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -39,17 +27,6 @@ function b64u(input: string): string {
   return Buffer.from(input).toString('base64url');
 }
 
-/**
- * Fetch an upstream URL through the proxy.
- *
- * IMPORTANT: The timeout only applies to WAITING FOR RESPONSE HEADERS, not
- * to streaming the body. `AbortSignal.timeout()` aborts the entire fetch —
- * including the body — after N ms, which is fatal for large 1080p TS segments:
- * the CDN host may be reachable but the segment body can take longer than 15s
- * to download, causing "The operation was aborted due to timeout" on every
- * segment. Here we abort only if headers don't arrive within the timeout, then
- * let the body stream as long as needed (until the client disconnects).
- */
 async function proxyFetch(url: string, timeoutMs = 90_000, retries = 2): Promise<Response> {
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const controller = new AbortController();
@@ -65,7 +42,10 @@ async function proxyFetch(url: string, timeoutMs = 90_000, retries = 2): Promise
       return response;
     } catch (err) {
       if (attempt >= retries) throw err;
-      console.warn(`[Stream] proxyFetch retry ${attempt + 1} for ${url}:`, (err as Error)?.message ?? err);
+      console.warn(
+        `[Stream] proxyFetch retry ${attempt + 1} for ${url}:`,
+        (err as Error)?.message ?? err,
+      );
       await new Promise((resolve) => setTimeout(resolve, 1000));
     } finally {
       clearTimeout(timer);
@@ -78,12 +58,6 @@ function absoluteUrl(baseUrl: string, ref: string): string {
   return new URL(ref, baseUrl).href;
 }
 
-/**
- * Rewrite an HLS playlist so child playlists and segments are served
- * through our proxy with .ts/.m3u8 extensions. FFmpeg's HLS demuxer
- * rejects Videasy's .jpg-masked segment URLs by its extension whitelist,
- * so we present clean .ts URLs that resolve to the real segments.
- */
 function rewriteHlsPlaylist(playlist: string, baseUrl: string): string {
   const lines = playlist.split('\n');
   const out: string[] = [];
@@ -91,12 +65,21 @@ function rewriteHlsPlaylist(playlist: string, baseUrl: string): string {
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Rewrite encryption key URIs through the proxy too
     if (trimmed.startsWith('#EXT-X-KEY')) {
       const uriMatch = trimmed.match(/URI="([^"]+)"/);
       if (uriMatch) {
         const abs = absoluteUrl(baseUrl, uriMatch[1]);
         const proxied = `/api/stream/proxy/seg/${b64u(abs)}.key`;
+        out.push(trimmed.replace(/URI="[^"]+"/, `URI="${proxied}"`));
+        continue;
+      }
+    }
+
+    if (trimmed.startsWith('#EXT-X-MEDIA')) {
+      const uriMatch = trimmed.match(/URI="([^"]+)"/);
+      if (uriMatch) {
+        const abs = absoluteUrl(baseUrl, uriMatch[1]);
+        const proxied = `/api/stream/proxy/pl/${b64u(abs)}.m3u8`;
         out.push(trimmed.replace(/URI="[^"]+"/, `URI="${proxied}"`));
         continue;
       }
@@ -109,14 +92,61 @@ function rewriteHlsPlaylist(playlist: string, baseUrl: string): string {
 
     const abs = absoluteUrl(baseUrl, trimmed);
     const prev = out[out.length - 1] ?? '';
-    const isChildPlaylist = prev.trim().startsWith('#EXT-X-STREAM-INF');
-    if (isChildPlaylist) {
+    const isChildLevel = prev.trim().startsWith('#EXT-X-STREAM-INF');
+    if (isChildLevel) {
       out.push(`/api/stream/proxy/pl/${b64u(abs)}.m3u8`);
     } else {
       out.push(`/api/stream/proxy/seg/${b64u(abs)}.ts`);
     }
   }
   return out.join('\n');
+}
+
+function extractHlsSubtitles(
+  playlist: string,
+  baseUrl: string,
+): Array<{ file: string; label: string; kind: string }> {
+  const subtitles: Array<{ file: string; label: string; kind: string }> = [];
+  const lines = playlist.split('\n');
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('#EXT-X-MEDIA')) continue;
+
+    const typeMatch = trimmed.match(/TYPE=([A-Z]+)/);
+    if (!typeMatch || typeMatch[1] !== 'SUBTITLES') continue;
+
+    const nameMatch = trimmed.match(/(?:NAME|LANGUAGE)="([^"]*)"/);
+    const uriMatch = trimmed.match(/URI="([^"]+)"/);
+    const langMatch = trimmed.match(/LANGUAGE="([^"]*)"/);
+
+    if (!uriMatch) continue;
+
+    const label = nameMatch?.[1] || langMatch?.[1] || 'Unknown';
+    const abs = absoluteUrl(baseUrl, uriMatch[1]);
+
+    subtitles.push({
+      file: `/api/stream/proxy/pl/${b64u(abs)}.m3u8`,
+      label,
+      kind: 'subtitles',
+    });
+  }
+
+  return subtitles;
+}
+
+async function getHlsSubtitles(
+  url: string,
+): Promise<Array<{ file: string; label: string; kind: string }>> {
+  try {
+    if (!url.includes('.m3u8')) return [];
+    const upstream = await proxyFetch(url, 10_000, 1);
+    if (!upstream.ok) return [];
+    const playlist = await upstream.text();
+    return extractHlsSubtitles(playlist, url);
+  } catch {
+    return [];
+  }
 }
 
 function streamUpstream(upstream: Response, res: import('express').Response): void {
@@ -130,18 +160,26 @@ function streamUpstream(upstream: Response, res: import('express').Response): vo
   body.on('error', (err) => {
     console.error('[Stream] Segment proxy upstream error:', err?.message ?? err);
     if (!res.writableEnded) {
-      try { res.end(); } catch { /* ignore */ }
+      try {
+        res.end();
+      } catch {
+        /* ignore */
+      }
     }
   });
 
   res.on('close', () => {
-    try { body.destroy(); } catch { /* ignore */ }
+    try {
+      body.destroy();
+    } catch {
+      /* ignore */
+    }
   });
 
   body.pipe(res);
 }
 
-// ─── Discover Movie Streams ──────────────────────────
+// ─── Discover ────────────────────────────────────────────
 
 router.get('/videasy/movie/:tmdbId', async (req, res) => {
   try {
@@ -150,8 +188,6 @@ router.get('/videasy/movie/:tmdbId', async (req, res) => {
       res.status(400).json({ error: 'Invalid TMDB ID' });
       return;
     }
-
-    console.log(`[Stream] Discovering movie streams for TMDB ${tmdbId}`);
     const result = await getVideasyMovieStream(tmdbId);
     res.json(formatVideasyResponse(result));
   } catch (err) {
@@ -161,20 +197,15 @@ router.get('/videasy/movie/:tmdbId', async (req, res) => {
   }
 });
 
-// ─── Discover TV Episode Streams ─────────────────────
-
 router.get('/videasy/tv/:tmdbId/:season/:episode', async (req, res) => {
   try {
     const tmdbId = parseInt(req.params.tmdbId, 10);
     const season = parseInt(req.params.season, 10);
     const episode = parseInt(req.params.episode, 10);
-
     if (isNaN(tmdbId) || isNaN(season) || isNaN(episode)) {
       res.status(400).json({ error: 'Invalid parameters' });
       return;
     }
-
-    console.log(`[Stream] Discovering TV streams for TMDB ${tmdbId} S${season}E${episode}`);
     const result = await getVideasyTVStream(tmdbId, season, episode);
     res.json(formatVideasyResponse(result));
   } catch (err) {
@@ -184,7 +215,7 @@ router.get('/videasy/tv/:tmdbId/:season/:episode', async (req, res) => {
   }
 });
 
-// ─── Capture & Stream Movie (FFmpeg real-time) ──────
+// ─── Capture (legacy) ────────────────────────────────────
 
 router.get('/capture/videasy/movie/:tmdbId', async (req, res) => {
   try {
@@ -193,57 +224,41 @@ router.get('/capture/videasy/movie/:tmdbId', async (req, res) => {
       res.status(400).json({ error: 'Invalid TMDB ID' });
       return;
     }
-
     const quality = (req.query.quality as string) || '720p';
-    const embedUrl = `https://player.videasy.net/movie/${tmdbId}`;
-
-    console.log(`[Stream] Capturing movie ${tmdbId} at ${quality} from ${embedUrl}`);
-    startVideasyStream(req, res, embedUrl, quality);
+    startVideasyStream(req, res, `https://player.videasy.net/movie/${tmdbId}`, quality);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    if (!res.headersSent) {
-      res.status(500).json({ error: message });
-    }
+    if (!res.headersSent) res.status(500).json({ error: message });
   }
 });
-
-// ─── Capture & Stream TV Episode (FFmpeg real-time) ─
 
 router.get('/capture/videasy/tv/:tmdbId/:season/:episode', async (req, res) => {
   try {
     const tmdbId = parseInt(req.params.tmdbId, 10);
     const season = parseInt(req.params.season, 10);
     const episode = parseInt(req.params.episode, 10);
-
     if (isNaN(tmdbId) || isNaN(season) || isNaN(episode)) {
       res.status(400).json({ error: 'Invalid parameters' });
       return;
     }
-
     const quality = (req.query.quality as string) || '720p';
-    const embedUrl = `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}`;
-
-    console.log(`[Stream] Capturing TV ${tmdbId} S${season}E${episode} at ${quality} from ${embedUrl}`);
-    startVideasyStream(req, res, embedUrl, quality);
+    startVideasyStream(
+      req,
+      res,
+      `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}`,
+      quality,
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    if (!res.headersSent) {
-      res.status(500).json({ error: message });
-    }
+    if (!res.headersSent) res.status(500).json({ error: message });
   }
 });
 
-// ─── HLS Proxy: resolve real Videasy source & serve rewritten playlist ──
+// ─── HLS Proxy ───────────────────────────────────────────
 
-/**
- * GET /api/stream/proxy/hls/movie/:tmdbId
- * Resolves the real Videasy HLS playlist for a movie, rewrites segment
- * URLs to our proxy (with .ts extensions so FFmpeg/hls.js accept them),
- * and returns the proxied playlist.
- */
 router.get('/proxy/hls/movie/:tmdbId', async (req, res) => {
   try {
-    const tmdbId = parseInt(req.params.tmdbId, 10);
+    const tmdbId = parseInt(String(req.params.tmdbId).replace(/\.m3u8$/i, ''), 10);
     if (isNaN(tmdbId)) {
       res.status(400).json({ error: 'Invalid TMDB ID' });
       return;
@@ -255,6 +270,10 @@ router.get('/proxy/hls/movie/:tmdbId', async (req, res) => {
       res.status(404).json({ error: 'No playable source found for this movie' });
       return;
     }
+
+    console.log(
+      `[Stream] HLS movie ${tmdbId} → ${best.quality} lang=${resolved.originalLanguage || 'n/a'}`,
+    );
 
     const upstream = await proxyFetch(best.url);
     if (!upstream.ok) {
@@ -274,15 +293,11 @@ router.get('/proxy/hls/movie/:tmdbId', async (req, res) => {
   }
 });
 
-/**
- * GET /api/stream/proxy/hls/tv/:tmdbId/:season/:episode
- * Same as above for TV episodes.
- */
 router.get('/proxy/hls/tv/:tmdbId/:season/:episode', async (req, res) => {
   try {
-    const tmdbId = parseInt(req.params.tmdbId, 10);
-    const season = parseInt(req.params.season, 10);
-    const episode = parseInt(req.params.episode, 10);
+    const tmdbId = parseInt(String(req.params.tmdbId).replace(/\.m3u8$/i, ''), 10);
+    const season = parseInt(String(req.params.season), 10);
+    const episode = parseInt(String(req.params.episode).replace(/\.m3u8$/i, ''), 10);
     if (isNaN(tmdbId) || isNaN(season) || isNaN(episode)) {
       res.status(400).json({ error: 'Invalid parameters' });
       return;
@@ -299,6 +314,10 @@ router.get('/proxy/hls/tv/:tmdbId/:season/:episode', async (req, res) => {
       res.status(404).json({ error: 'No playable source found for this episode' });
       return;
     }
+
+    console.log(
+      `[Stream] HLS tv ${tmdbId} S${season}E${episode} → ${best.quality} lang=${resolved.originalLanguage || 'n/a'}`,
+    );
 
     const upstream = await proxyFetch(best.url);
     if (!upstream.ok) {
@@ -318,18 +337,12 @@ router.get('/proxy/hls/tv/:tmdbId/:season/:episode', async (req, res) => {
   }
 });
 
-/**
- * GET /api/stream/proxy/pl/:encoded.m3u8
- * Fetches a child HLS playlist (master → media) and rewrites its segments.
- */
 router.get('/proxy/pl/:encoded', async (req, res) => {
   try {
     const raw = req.params.encoded;
-    // NOTE: ".m3u8" is 4 letters + the dot = 5 characters, so we strip exactly 5.
-    // Using slice(0, -6) would also chop off one base64 character and corrupt the URL.
     const encoded = raw.endsWith('.m3u8') ? raw.slice(0, -5) : raw;
     const target = Buffer.from(encoded, 'base64url').toString('utf-8');
-    new URL(target); // validate
+    new URL(target);
 
     const upstream = await proxyFetch(target);
     if (!upstream.ok) {
@@ -349,18 +362,12 @@ router.get('/proxy/pl/:encoded', async (req, res) => {
   }
 });
 
-/**
- * GET /api/stream/proxy/seg/:encoded.ts
- * Fetches a real Videasy HLS segment (masked as .jpg upstream) and serves
- * it with the correct video/MP2T content-type. The .ts extension satisfies
- * FFmpeg's HLS segment-extension whitelist.
- */
 router.get('/proxy/seg/:encoded', async (req, res) => {
   try {
     const raw = req.params.encoded;
     const encoded = raw.replace(/\.(ts|key|jpg|m3u8)$/, '');
     const target = Buffer.from(encoded, 'base64url').toString('utf-8');
-    new URL(target); // validate
+    new URL(target);
 
     const upstream = await proxyFetch(target);
     if (!upstream.ok) {
@@ -380,14 +387,51 @@ router.get('/proxy/seg/:encoded', async (req, res) => {
   }
 });
 
-function streamHlsAsMp4(req: import('express').Request, res: import('express').Response, manifestUrl: string, filename: string): void {
+router.get('/proxy/subtitle', async (req, res) => {
+  try {
+    const encoded = req.query.url as string;
+    if (!encoded) {
+      res.status(400).json({ error: 'Missing url parameter' });
+      return;
+    }
+    const target = Buffer.from(encoded, 'base64url').toString('utf-8');
+    new URL(target);
+
+    const vtt = await resolvePlayableVtt(target);
+    if (!vtt) {
+      res.status(502).json({ error: 'Could not resolve a playable subtitle track' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(vtt);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    console.error('[Stream] Subtitle proxy error:', message);
+    res.status(502).json({ error: message });
+  }
+});
+
+function streamHlsAsMp4(
+  req: import('express').Request,
+  res: import('express').Response,
+  manifestUrl: string,
+  filename: string,
+): void {
   const ffmpegArgs: string[] = [
     '-y',
-    '-i', manifestUrl,
-    '-c', 'copy',
-    '-bsf:a', 'aac_adtstoasc',
-    '-movflags', 'frag_keyframe+empty_moov+faststart',
-    '-f', 'mp4',
+    '-i',
+    manifestUrl,
+    '-c',
+    'copy',
+    '-bsf:a',
+    'aac_adtstoasc',
+    '-movflags',
+    'frag_keyframe+empty_moov+faststart',
+    '-f',
+    'mp4',
     'pipe:1',
   ];
 
@@ -414,7 +458,10 @@ function streamHlsAsMp4(req: import('express').Request, res: import('express').R
       started = true;
       clearTimeout(startupTimer);
       res.setHeader('Content-Type', 'video/mp4');
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${encodeURIComponent(filename)}"`,
+      );
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Transfer-Encoding', 'chunked');
@@ -438,7 +485,11 @@ function streamHlsAsMp4(req: import('express').Request, res: import('express').R
       res.status(code === 0 ? 502 : 500).json({ error: `FFmpeg exited with code ${code}` });
       return;
     }
-    try { res.end(); } catch {}
+    try {
+      res.end();
+    } catch {
+      /* ignore */
+    }
   });
 
   ffmpeg.on('error', () => {
@@ -452,7 +503,7 @@ function streamHlsAsMp4(req: import('express').Request, res: import('express').R
   });
 }
 
-// ─── Play movie (returns direct Videasy HLS URL) ────
+// ─── Play / Manifest ─────────────────────────────────────
 
 router.get('/play/movie/:tmdbId', async (req, res) => {
   try {
@@ -469,18 +520,21 @@ router.get('/play/movie/:tmdbId', async (req, res) => {
       return;
     }
 
-    // Return the ACTUAL protocol of the picked source (Nollywood and other
-    // niche content may only have DASH or MP4 — don't label them as HLS).
     const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
-    const url = protocol === 'hls'
-      ? `/api/stream/proxy/hls/movie/${tmdbId}`
-      : best.url;
-    console.log(`[Stream] Play movie ${tmdbId}: ${best.quality} ${protocol.toUpperCase()} (proxied)`);
+    const url =
+      protocol === 'hls' ? `/api/stream/proxy/hls/movie/${tmdbId}` : best.url;
+
+    console.log(
+      `[Stream] Play movie ${tmdbId}: ${best.quality} ${protocol.toUpperCase()} lang=${resolved.originalLanguage || 'n/a'}`,
+    );
+
     res.json({
       url,
       protocol,
       quality: best.quality,
       title: resolved.title,
+      originalLanguage: resolved.originalLanguage ?? null,
+      fallbackUrl: `https://vidsrc.to/embed/movie/${tmdbId}`,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -489,7 +543,6 @@ router.get('/play/movie/:tmdbId', async (req, res) => {
   }
 });
 
-// ─── Direct HLS manifest URL (browser or external player) ─────
 router.get('/manifest/movie/:tmdbId', async (req, res) => {
   try {
     const tmdbId = parseInt(req.params.tmdbId, 10);
@@ -498,28 +551,47 @@ router.get('/manifest/movie/:tmdbId', async (req, res) => {
       return;
     }
 
-    const resolved = await resolveVideasySources({ mediaType: 'movie', tmdbId });
-    const best = pickBestHls(resolved.sources);
-    if (!best) {
-      res.status(404).json({ error: 'No playable source found for this movie' });
-      return;
+    try {
+      const resolved = await resolveVideasySources({ mediaType: 'movie', tmdbId });
+      const best = pickBestHls(resolved.sources);
+      if (best) {
+        const protocol =
+          best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+        const manifestUrl =
+          protocol === 'hls'
+            ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`
+            : best.url;
+
+        const hlsSubs = protocol === 'hls' ? await getHlsSubtitles(best.url) : [];
+        console.log(
+          `[Stream] Movie ${tmdbId} Videasy (${best.quality} ${protocol}) lang=${resolved.originalLanguage || 'n/a'}`,
+        );
+        res.json({
+          url: manifestUrl,
+          protocol,
+          quality: best.quality,
+          title: resolved.title,
+          originalLanguage: resolved.originalLanguage ?? null,
+          subtitles: hlsSubs.length > 0 ? hlsSubs : (resolved.subtitles ?? []),
+          fallbackUrl: `https://vidsrc.to/embed/movie/${tmdbId}`,
+        });
+        return;
+      }
+    } catch (videasyErr) {
+      console.warn(
+        `[Stream] Videasy failed for movie ${tmdbId}:`,
+        videasyErr instanceof Error ? videasyErr.message : videasyErr,
+      );
     }
 
-    // Return the ACTUAL protocol of the picked source. Nollywood and other
-    // niche content often only has DASH (.mpd) or direct MP4 sources — if we
-    // label those as 'hls' the player tries to parse them as HLS and fails.
-    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
-    const manifestUrl = protocol === 'hls'
-      ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/movie/${tmdbId}.m3u8`
-      : best.url;
+    console.log(`[Stream] Movie ${tmdbId} falling back to Vidsrc embed`);
     res.json({
-      url: manifestUrl,
-      protocol,
-      quality: best.quality,
-      title: resolved.title,
-      // Embedded Videasy subtitles from the decrypted source payload.
-      subtitles: resolved.subtitles ?? [],
-      // Fallback embed URL if Videasy source fails to play.
+      url: `https://vidsrc.to/embed/movie/${tmdbId}`,
+      protocol: 'embed',
+      quality: 'auto',
+      title: `Movie ${tmdbId}`,
+      originalLanguage: null,
+      subtitles: [],
       fallbackUrl: `https://vidsrc.to/embed/movie/${tmdbId}`,
     });
   } catch (err) {
@@ -539,26 +611,52 @@ router.get('/manifest/tv/:tmdbId/:season/:episode', async (req, res) => {
       return;
     }
 
-    const resolved = await resolveVideasySources({ mediaType: 'tv', tmdbId, season, episode });
-    const best = pickBestHls(resolved.sources);
-    if (!best) {
-      res.status(404).json({ error: 'No playable source found for this episode' });
-      return;
+    try {
+      const resolved = await resolveVideasySources({
+        mediaType: 'tv',
+        tmdbId,
+        season,
+        episode,
+      });
+      const best = pickBestHls(resolved.sources);
+      if (best) {
+        const protocol =
+          best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
+        const manifestUrl =
+          protocol === 'hls'
+            ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`
+            : best.url;
+
+        const hlsSubs = protocol === 'hls' ? await getHlsSubtitles(best.url) : [];
+        console.log(
+          `[Stream] TV ${tmdbId} S${season}E${episode} Videasy (${best.quality} ${protocol}) lang=${resolved.originalLanguage || 'n/a'}`,
+        );
+        res.json({
+          url: manifestUrl,
+          protocol,
+          quality: best.quality,
+          title: resolved.title,
+          originalLanguage: resolved.originalLanguage ?? null,
+          subtitles: hlsSubs.length > 0 ? hlsSubs : (resolved.subtitles ?? []),
+          fallbackUrl: `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`,
+        });
+        return;
+      }
+    } catch (videasyErr) {
+      console.warn(
+        `[Stream] Videasy failed for TV ${tmdbId} S${season}E${episode}:`,
+        videasyErr instanceof Error ? videasyErr.message : videasyErr,
+      );
     }
 
-    // Return the ACTUAL protocol of the picked source (see movie comment).
-    const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
-    const manifestUrl = protocol === 'hls'
-      ? `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}.m3u8`
-      : best.url;
+    console.log(`[Stream] TV ${tmdbId} S${season}E${episode} falling back to Vidsrc embed`);
     res.json({
-      url: manifestUrl,
-      protocol,
-      quality: best.quality,
-      title: resolved.title,
-      // Embedded Videasy subtitles from the decrypted source payload.
-      subtitles: resolved.subtitles ?? [],
-      // Fallback embed URL if Videasy source fails to play.
+      url: `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`,
+      protocol: 'embed',
+      quality: 'auto',
+      title: `TV ${tmdbId} S${season}E${episode}`,
+      originalLanguage: null,
+      subtitles: [],
       fallbackUrl: `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`,
     });
   } catch (err) {
@@ -575,7 +673,6 @@ router.get('/download/movie/:tmdbId', async (req, res) => {
       res.status(400).json({ error: 'Invalid TMDB ID' });
       return;
     }
-
     const title = (req.query.title as string) || `movie_${tmdbId}`;
     const safeTitle = title.replace(/[^a-zA-Z0-9\s\-_.]/g, '').trim() || `movie_${tmdbId}`;
     const manifestUrl = `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/movie/${tmdbId}`;
@@ -596,9 +693,9 @@ router.get('/download/tv/:tmdbId/:season/:episode', async (req, res) => {
       res.status(400).json({ error: 'Invalid parameters' });
       return;
     }
-
     const title = (req.query.title as string) || `tv_${tmdbId}_s${season}e${episode}`;
-    const safeTitle = title.replace(/[^a-zA-Z0-9\s\-_.]/g, '').trim() || `tv_${tmdbId}_s${season}e${episode}`;
+    const safeTitle =
+      title.replace(/[^a-zA-Z0-9\s\-_.]/g, '').trim() || `tv_${tmdbId}_s${season}e${episode}`;
     const manifestUrl = `${req.protocol}://${req.get('host')}/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}`;
     streamHlsAsMp4(req, res, manifestUrl, `${safeTitle}.mp4`);
   } catch (err) {
@@ -608,14 +705,11 @@ router.get('/download/tv/:tmdbId/:season/:episode', async (req, res) => {
   }
 });
 
-// ─── Play TV (returns direct Videasy HLS URL) ──────
-
 router.get('/play/tv/:tmdbId/:season/:episode', async (req, res) => {
   try {
     const tmdbId = parseInt(req.params.tmdbId, 10);
     const season = parseInt(req.params.season, 10);
     const episode = parseInt(req.params.episode, 10);
-
     if (isNaN(tmdbId) || isNaN(season) || isNaN(episode)) {
       res.status(400).json({ error: 'Invalid parameters' });
       return;
@@ -633,17 +727,23 @@ router.get('/play/tv/:tmdbId/:season/:episode', async (req, res) => {
       return;
     }
 
-    // Return the ACTUAL protocol of the picked source (see movie comment).
     const protocol = best.type === 'hls' ? 'hls' : best.type === 'dash' ? 'dash' : 'mp4';
-    const url = protocol === 'hls'
-      ? `/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}`
-      : best.url;
-    console.log(`[Stream] Play TV ${tmdbId} S${season}E${episode}: ${best.quality} ${protocol.toUpperCase()} (proxied)`);
+    const url =
+      protocol === 'hls'
+        ? `/api/stream/proxy/hls/tv/${tmdbId}/${season}/${episode}`
+        : best.url;
+
+    console.log(
+      `[Stream] Play TV ${tmdbId} S${season}E${episode}: ${best.quality} ${protocol.toUpperCase()} lang=${resolved.originalLanguage || 'n/a'}`,
+    );
+
     res.json({
       url,
       protocol,
       quality: best.quality,
       title: resolved.title,
+      originalLanguage: resolved.originalLanguage ?? null,
+      fallbackUrl: `https://vidsrc.to/embed/tv/${tmdbId}/${season}/${episode}`,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -652,8 +752,6 @@ router.get('/play/tv/:tmdbId/:season/:episode', async (req, res) => {
   }
 });
 
-// ─── Subtitles ──────────────────────────────────────
-
 router.get('/subtitles/:tmdbId', async (req, res) => {
   try {
     const tmdbId = parseInt(req.params.tmdbId, 10);
@@ -661,18 +759,10 @@ router.get('/subtitles/:tmdbId', async (req, res) => {
       res.status(400).json({ error: 'Invalid TMDB ID' });
       return;
     }
-
     const mediaType = (req.query.type as string) === 'tv' ? 'tv' : 'movie';
     const season = req.query.season ? parseInt(req.query.season as string, 10) : undefined;
     const episode = req.query.episode ? parseInt(req.query.episode as string, 10) : undefined;
-
-    const result = await getSubtitles({
-      tmdbId,
-      mediaType,
-      season,
-      episode,
-    });
-
+    const result = await getSubtitles({ tmdbId, mediaType, season, episode });
     res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';

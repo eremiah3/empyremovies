@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/shared/components/Button';
 import { GlassPanel } from '@/shared/components/GlassPanel';
 import {
@@ -22,6 +23,8 @@ interface DownloadButtonProps {
   runtimeMinutes?: number;
   /** TV episode runtime in minutes — used to estimate real file sizes */
   episodeRuntimeMinutes?: number;
+  /** Callback to open the inline player without a full page navigation */
+  onPlayHere?: () => void;
   className?: string;
 }
 
@@ -50,8 +53,10 @@ export function DownloadButton({
   episode,
   runtimeMinutes,
   episodeRuntimeMinutes,
+  onPlayHere,
   className,
 }: DownloadButtonProps) {
+  const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
   const [state, setState] = useState<DownloadState>('idle');
   const [links, setLinks] = useState<DownloadLink[]>([]);
@@ -182,9 +187,17 @@ export function DownloadButton({
     window.open(embedUrl, '_blank', 'noopener,noreferrer');
   }, [embedUrl]);
 
+  // Watch the video inline — uses client-side navigation (no full page reload)
+  // so the user stays on the same page. Falls back to onPlayHere callback
+  // if provided by the parent (e.g. MovieDetailsPage / TVDetailsPage).
   const handlePlayHere = useCallback(() => {
-    window.location.href = window.location.pathname + '?play=1';
-  }, []);
+    if (onPlayHere) {
+      onPlayHere();
+    } else {
+      // Client-side navigation to the same page with ?play=1 — no reload.
+      navigate(`${window.location.pathname}?play=1`, { replace: true });
+    }
+  }, [navigate, onPlayHere]);
 
   const phase = PHASE_STEPS[downloadPhase];
 
@@ -408,9 +421,7 @@ export function DownloadButton({
                     <Button variant="secondary" size="md" onClick={handleRetry}>
                       Retry
                     </Button>
-                    <Button variant="primary" size="md" onClick={() => {
-                      window.location.href = window.location.pathname + '?play=1';
-                    }}>
+                    <Button variant="primary" size="md" onClick={handlePlayHere}>
                       Watch Now
                     </Button>
                   </div>

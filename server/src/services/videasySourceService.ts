@@ -1,26 +1,11 @@
 /**
  * Videasy Source Service
  *
- * Resolves the REAL Videasy video sources (HLS playlists) by speaking
- * directly to Videasy's internal source API. This replaces the broken
- * "FFmpeg opens the JS-rendered embed page" approach which fails because
- * FFmpeg cannot execute JavaScript.
- *
- * How it works (reverse-engineered from Videasy's player bundle):
- *   1. Fetch a seed for the media:  GET {api}/seed?mediaId={tmdbId}
- *   2. Fetch encrypted sources:     GET {api}/cdn/sources-with-title?{params}&enc=2&seed={seed}
- *   3. Decrypt the payload using Videasy's custom XOR/PRNG algorithm
- *      (validated against the production webpack chunk).
- *   4. The decrypted payload contains HLS/DASH source URLs. We prefer
- *      HLS (.m3u8) since our proxy + FFmpeg + hls.js all handle it.
- *
- * IMPORTANT: Videasy serves HLS segments with .jpg-masked URLs and
- * image/jpeg content-type. FFmpeg rejects those by its segment extension
- * whitelist, so we proxy the playlist and rewrite segment URLs to .ts
- * (see /api/stream/proxy/* routes).
+ * Resolves Videasy HLS/DASH sources and requests the correct primary audio
+ * language from TMDB original_language (never site/UI language).
  */
 
-// ─── Constants ───────────────────────────────────────────
+import { env } from '../config.js';
 
 const API_BASE = 'https://api.speedracelight.com';
 const META_BASE = 'https://db.speedracelight.com';
@@ -28,9 +13,7 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const REFERER = 'https://player.videasy.to/';
 
-const CACHE_TTL = 60_000; // 60s source cache (seed tokens expire)
-
-// ─── Cache ───────────────────────────────────────────────
+const CACHE_TTL = 60_000;
 
 interface CacheEntry {
   value: ResolvedSource;
@@ -57,20 +40,18 @@ function setCache(key: string, value: ResolvedSource): void {
   }
 }
 
-// ─── Types ───────────────────────────────────────────────
-
 export interface VideasySource {
   url: string;
   quality: string;
-  /** Lowercase extension of the URL (m3u8 / mpd / mp4 / webm) */
   type: 'hls' | 'dash' | 'mp4' | 'webm' | 'other';
 }
 
 export interface ResolvedSource {
   sources: VideasySource[];
   subtitles?: Array<{ file?: string; label?: string; kind?: string }>;
-  /** Human readable title returned by the API (optional) */
   title?: string;
+  /** ISO 639-1 from TMDB original_language (e.g. yo, ja, en) */
+  originalLanguage?: string;
 }
 
 export interface ResolveOptions {
@@ -81,21 +62,139 @@ export interface ResolveOptions {
   season?: number;
   episode?: number;
   imdbId?: string;
+  /** Override; normally filled from TMDB */
+  primaryLanguage?: string;
 }
 
-// ─── Decryption (reverse-engineered from Videasy webpack chunk) ──
+// ─── Language helpers ────────────────────────────────────
+
+const LANG_ALIASES: Record<string, string> = {
+  yo: 'yo',
+  yoruba: 'yo',
+  'yo-ng': 'yo',
+  ig: 'ig',
+  igbo: 'ig',
+  'ig-ng': 'ig',
+  ha: 'ha',
+  hausa: 'ha',
+  'ha-ng': 'ha',
+  en: 'en',
+  eng: 'en',
+  english: 'en',
+  'en-us': 'en',
+  'en-gb': 'en',
+  fr: 'fr',
+  fre: 'fr',
+  fra: 'fr',
+  french: 'fr',
+  'fr-fr': 'fr',
+  es: 'es',
+  spa: 'es',
+  spanish: 'es',
+  'es-es': 'es',
+  'es-mx': 'es',
+  ja: 'ja',
+  jpn: 'ja',
+  japanese: 'ja',
+  ko: 'ko',
+  kor: 'ko',
+  korean: 'ko',
+  zh: 'zh',
+  chi: 'zh',
+  zho: 'zh',
+  chinese: 'zh',
+  hi: 'hi',
+  hin: 'hi',
+  hindi: 'hi',
+  ar: 'ar',
+  ara: 'ar',
+  arabic: 'ar',
+  pt: 'pt',
+  por: 'pt',
+  portuguese: 'pt',
+  de: 'de',
+  ger: 'de',
+  deu: 'de',
+  german: 'de',
+  it: 'it',
+  ita: 'it',
+  italian: 'it',
+  ru: 'ru',
+  rus: 'ru',
+  russian: 'ru',
+  tr: 'tr',
+  tur: 'tr',
+  turkish: 'tr',
+  sw: 'sw',
+  swa: 'sw',
+  swahili: 'sw',
+  nl: 'nl',
+  dut: 'nl',
+  dutch: 'nl',
+  pl: 'pl',
+  pol: 'pl',
+  polish: 'pl',
+  id: 'id',
+  ind: 'id',
+  indonesian: 'id',
+};
+
+export function normalizeLang(codeOrName: string | undefined | null): string {
+  if (!codeOrName) return '';
+  const key = codeOrName.toLowerCase().trim().replace(/_/g, '-');
+  if (LANG_ALIASES[key]) return LANG_ALIASES[key];
+  const base = key.split('-')[0];
+  return LANG_ALIASES[base] || base || '';
+}
+
+/**
+ * Fetch TMDB original_language for movie or TV show.
+ * This is the ONLY source of truth for expected audio language.
+ */
+export async function fetchTmdbOriginalLanguage(
+  mediaType: 'movie' | 'tv',
+  tmdbId: number,
+): Promise<string | undefined> {
+  const key = env.TMDB_API_KEY;
+  if (!key) {
+    console.warn('[Videasy] TMDB_API_KEY missing — cannot resolve original_language');
+    return undefined;
+  }
+  try {
+    const path = mediaType === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
+    const res = await fetch(
+      `https://api.themoviedb.org/3${path}?api_key=${key}&language=en-US`,
+      { signal: AbortSignal.timeout(8_000) },
+    );
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { original_language?: string };
+    const lang = normalizeLang(data.original_language);
+    if (lang) {
+      console.log(
+        `[Videasy] TMDB ${mediaType} ${tmdbId} original_language=${data.original_language} → ${lang}`,
+      );
+    }
+    return lang || undefined;
+  } catch (err) {
+    console.warn(
+      '[Videasy] TMDB original_language fetch failed:',
+      err instanceof Error ? err.message : err,
+    );
+    return undefined;
+  }
+}
+
+// ─── Decryption ───────────────────────────────────────────
 
 const F = [
-  1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993,
-  2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987,
-  1925078388, 2162078206, 2614888103, 3248222580,
+  1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+  3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
 ];
-const PREFIX = [109, 118, 109, 49]; // "mvm1"
+const PREFIX = [109, 118, 109, 49];
 
 const isEven = (e: number) => (e * (e + 1) & 1) === 0;
-const isOdd = (e: number) => (e * (e + 1) & 1) === 1;
 
-function murmurFinalize(e: number): number {
+const murmurFinalize = (e: number): number => {
   e >>>= 0;
   e ^= e >>> 16;
   e = Math.imul(e, 2246822507) >>> 0;
@@ -103,13 +202,13 @@ function murmurFinalize(e: number): number {
   e = Math.imul(e, 3266489909) >>> 0;
   e ^= e >>> 16;
   return e >>> 0;
-}
+};
 
-function rotl(e: number, t: number): number {
+const rotl = (e: number, t: number): number => {
   e >>>= 0;
   t &= 31;
   return t === 0 ? e >>> 0 : ((e << t) | (e >>> (32 - t))) >>> 0;
-}
+};
 
 function fnv1a(str: string): number {
   let h = 2166136261;
@@ -120,10 +219,6 @@ function fnv1a(str: string): number {
 }
 
 function keyDerivation(seed: string, mediaId: number): { S: number[]; acc: number } {
-  // IMPORTANT: Must be a SPARSE array (`new Array(61)`, NOT `.fill(0)`).
-  // The PRNG below does `n in state` to check whether a slot is initialized.
-  // In a dense `.fill(0)` array every index "exists", so the keystream is
-  // corrupted and decryption fails with "bad seed or tampered payload".
   const S = new Array(61);
   let a = murmurFinalize(fnv1a(seed) ^ murmurFinalize((mediaId >>> 0) ^ 2654435769)) >>> 0;
   for (let e = 0; e < 8; e++) {
@@ -136,7 +231,7 @@ function keyDerivation(seed: string, mediaId: number): { S: number[]; acc: numbe
       S[e] = F[15 & e];
     }
   }
-  return { S, acc: murmurFinalize((2779096485 ^ a)) >>> 0 };
+  return { S, acc: murmurFinalize(2779096485 ^ a) >>> 0 };
 }
 
 function genKeystream(seed: string, mediaId: number, len: number): Uint8Array {
@@ -150,7 +245,7 @@ function genKeystream(seed: string, mediaId: number, len: number): Uint8Array {
     const exists = n in r;
     const mask = 0 - (exists ? 1 : 0);
     const l = r[n] >>> 0;
-    const aVal = (l ^ Math.imul(2654435769, o + 1) >>> 0) >>> 0;
+    const aVal = (l ^ (Math.imul(2654435769, o + 1) >>> 0)) >>> 0;
     let d = (((acc ^ aVal) >>> 0) | ((acc & aVal & mask) >>> 0)) >>> 0;
     d = (rotl((d + acc) >>> 0, 31 & n) ^ rotl(acc, 31 & Math.imul(n, 7))) >>> 0;
     const na = murmurFinalize((d + 2654435769) >>> 0);
@@ -182,8 +277,6 @@ function decryptSources(payload: string, seed: string, mediaId: number): string 
   return Buffer.from(bytes.subarray(PREFIX.length)).toString('utf8');
 }
 
-// ─── Source URL helpers ──────────────────────────────────
-
 function classifyUrl(url: string): VideasySource['type'] {
   const lower = url.toLowerCase();
   if (lower.includes('.m3u8')) return 'hls';
@@ -192,8 +285,6 @@ function classifyUrl(url: string): VideasySource['type'] {
   if (lower.includes('.webm')) return 'webm';
   return 'other';
 }
-
-// ─── API calls ───────────────────────────────────────────
 
 async function fetchSeed(mediaId: number): Promise<string> {
   const res = await fetch(`${API_BASE}/seed?mediaId=${mediaId}`, {
@@ -237,24 +328,27 @@ async function fetchTitleMetadata(tmdbId: number): Promise<{ title?: string; yea
   }
 }
 
-// ─── Main resolver ───────────────────────────────────────
-
 /**
  * Resolve real HLS/DASH sources for a movie or TV episode.
- * Results are cached for 60 seconds.
+ * Always attaches TMDB original_language and requests primaryLanguage from Videasy.
  */
 export async function resolveVideasySources(opts: ResolveOptions): Promise<ResolvedSource> {
-  const key = `${opts.mediaType}:${opts.tmdbId}:${opts.season ?? ''}:${opts.episode ?? ''}`;
+  const originalLanguage =
+    normalizeLang(opts.primaryLanguage) ||
+    (await fetchTmdbOriginalLanguage(opts.mediaType, opts.tmdbId));
+
+  const key = `${opts.mediaType}:${opts.tmdbId}:${opts.season ?? ''}:${opts.episode ?? ''}:${originalLanguage || ''}`;
   const cached = getCached(key);
   if (cached) return cached;
 
   const seed = await fetchSeed(opts.tmdbId);
-
   const meta = await fetchTitleMetadata(opts.tmdbId);
+
   const params = new URLSearchParams({
-    title: opts.title ?? meta.title ?? (opts.mediaType === 'movie' ? `Movie ${opts.tmdbId}` : `TV ${opts.tmdbId}`),
-    // Videasy expects LOWERCASE mediaType (tested: 'movie' returns the correct
-    // compact 1.1KB payload; 'Movie' returns a 58KB payload that won't decrypt).
+    title:
+      opts.title ??
+      meta.title ??
+      (opts.mediaType === 'movie' ? `Movie ${opts.tmdbId}` : `TV ${opts.tmdbId}`),
     mediaType: opts.mediaType,
     year: opts.year ?? meta.year ?? '',
     episodeId: opts.episode ? String(opts.episode) : '1',
@@ -264,6 +358,17 @@ export async function resolveVideasySources(opts: ResolveOptions): Promise<Resol
     enc: '2',
     seed,
   });
+
+  if (originalLanguage) {
+    params.set('primaryLanguage', originalLanguage);
+    params.set('language', originalLanguage);
+  }
+
+  console.log(
+    `[Videasy] Resolve ${opts.mediaType} ${opts.tmdbId}` +
+      (opts.season != null ? ` S${opts.season}E${opts.episode}` : '') +
+      ` primaryLanguage=${originalLanguage || '(none)'}`,
+  );
 
   const srcRes = await fetch(`${API_BASE}/cdn/sources-with-title?${params}`, {
     headers: {
@@ -302,24 +407,18 @@ export async function resolveVideasySources(opts: ResolveOptions): Promise<Resol
     sources,
     subtitles: decrypted.subtitles as ResolvedSource['subtitles'],
     title: opts.title ?? meta.title,
+    originalLanguage,
   };
   setCache(key, result);
   return result;
 }
 
-/**
- * Pick the best HLS source (prefer highest quality HLS, then DASH, then anything).
- */
 export function pickBestHls(sources: VideasySource[]): VideasySource | null {
   const hls = sources.filter((s) => s.type === 'hls');
   if (hls.length > 0) {
-    // Prefer 1080p, then 720p — 2160p/4K is too heavy for most connections
-    // and causes constant buffering. Fall back to highest listed quality.
-    const preferred = [...hls].sort((a, b) => {
-      const pa = qualityPreference(a.quality);
-      const pb = qualityPreference(b.quality);
-      return pb - pa;
-    });
+    const preferred = [...hls].sort(
+      (a, b) => qualityPreference(b.quality) - qualityPreference(a.quality),
+    );
     return preferred[0];
   }
   const dash = sources.find((s) => s.type === 'dash');
@@ -327,19 +426,14 @@ export function pickBestHls(sources: VideasySource[]): VideasySource | null {
   return sources[0] ?? null;
 }
 
-/**
- * Rank qualities for playback preference.
- * 1080p is the sweet spot; 720p second; 4K last (too heavy to stream reliably).
- */
 function qualityPreference(q: string): number {
   const n = parseInt(q, 10);
   if (Number.isNaN(n)) return 0;
-  if (n >= 2100) return 1;   // 4K / 2160p — too heavy to stream reliably
-  if (n >= 1800) return 2;   // 2K / 2048
-  if (n >= 1000) return 100; // 1080p — preferred sweet spot
-  if (n >= 700) return 90;   // 720p — good fallback
-  if (n >= 500) return 70;   // 480p — acceptable SD
-  if (n >= 300) return 50;   // 360p — low quality
-  return 30;                 // everything else
+  if (n >= 2100) return 1;
+  if (n >= 1800) return 2;
+  if (n >= 1000) return 100;
+  if (n >= 700) return 90;
+  if (n >= 500) return 70;
+  if (n >= 300) return 50;
+  return 30;
 }
-

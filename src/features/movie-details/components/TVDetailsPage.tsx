@@ -238,6 +238,7 @@ export default function TVDetailsPage() {
                 episodeRuntimeMinutes={
                   episodes.find((e) => e.episode_number === selectedEpisode)?.runtime || 45
                 }
+                onPlayHere={() => setShowPlayer(true)}
               />
 
             </div>

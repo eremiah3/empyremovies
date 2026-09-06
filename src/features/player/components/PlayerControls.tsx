@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { SpeedControl } from './SpeedControl';
 import { QualityMenu } from './QualityMenu';
 import { SubtitleMenu } from './SubtitleMenu';
+import { AudioMenu } from './AudioMenu';
+import { EpisodePanel } from './EpisodePanel';
 import type { PlayerControlsProps } from '@/features/player/types';
 
 function formatTime(seconds: number): string {
@@ -29,6 +31,15 @@ export function PlayerControls({
   currentQuality,
   subtitleTracks,
   activeSubtitle,
+  audioTracks,
+  currentAudioTrack,
+  onAudioTrackChange,
+  seriesSeasons,
+  seriesEpisodes,
+  currentSeason,
+  currentEpisode,
+  onEpisodeSelect,
+  episodeProgress,
   onPlay,
   onPause,
   onSeek,
@@ -42,16 +53,23 @@ export function PlayerControls({
 }: PlayerControlsProps) {
   const [isVisible, setIsVisible] = useState(true);
   const [showVolumeSlider, setShowVolumeSlider] = useState(false);
+  const [episodePanelOpen, setEpisodePanelOpen] = useState(false);
+  const [panelSeason, setPanelSeason] = useState<number>(currentSeason ?? 1);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const seekBarRef = useRef<HTMLDivElement>(null);
+
+  // Keep panel season in sync when currentSeason changes
+  useEffect(() => {
+    if (currentSeason !== undefined) setPanelSeason(currentSeason);
+  }, [currentSeason]);
 
   const showControls = useCallback(() => {
     setIsVisible(true);
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     hideTimerRef.current = setTimeout(() => {
-      if (isPlaying) setIsVisible(false);
+      if (isPlaying && !episodePanelOpen) setIsVisible(false);
     }, 3000);
-  }, [isPlaying]);
+  }, [isPlaying, episodePanelOpen]);
 
   useEffect(() => {
     return () => {
@@ -60,12 +78,17 @@ export function PlayerControls({
   }, []);
 
   useEffect(() => {
-    if (isPlaying) {
+    if (isPlaying && !episodePanelOpen) {
       hideTimerRef.current = setTimeout(() => setIsVisible(false), 3000);
     } else {
       setIsVisible(true);
     }
-  }, [isPlaying]);
+  }, [isPlaying, episodePanelOpen]);
+
+  // Close the episode panel when the player unmounts
+  useEffect(() => {
+    return () => setEpisodePanelOpen(false);
+  }, []);
 
   const handleSeekClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -81,6 +104,25 @@ export function PlayerControls({
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
   const bufferProgress = duration > 0 ? (buffered / duration) * 100 : 0;
 
+  const isTV = seriesSeasons !== undefined && seriesSeasons.length > 0;
+
+  // Filter episodes for the currently selected panel season
+  const panelEpisodes = seriesEpisodes?.filter(
+    (ep) => ep.seasonNumber === panelSeason,
+  ) ?? [];
+
+  const handleSeasonChange = useCallback((seasonNumber: number) => {
+    setPanelSeason(seasonNumber);
+  }, []);
+
+  const handleEpisodeSelect = useCallback(
+    (seasonNumber: number, episodeNumber: number) => {
+      setEpisodePanelOpen(false);
+      onEpisodeSelect?.(seasonNumber, episodeNumber);
+    },
+    [onEpisodeSelect],
+  );
+
   return (
     <div
       className={`absolute inset-0 z-10 flex flex-col justify-end transition-opacity duration-300 ${
@@ -88,10 +130,25 @@ export function PlayerControls({
       }`}
       onMouseMove={showControls}
       onMouseEnter={() => setIsVisible(true)}
-      style={{ opacity: isVisible ? 1 : 0 }}
+      style={{ opacity: episodePanelOpen ? 1 : isVisible ? 1 : 0 }}
     >
       {/* Gradient background for controls */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+
+      {/* Episode Panel — overlays the player without resizing it */}
+      {isTV && (
+        <EpisodePanel
+          isOpen={episodePanelOpen}
+          seasons={seriesSeasons ?? []}
+          episodes={panelEpisodes}
+          currentSeason={currentSeason ?? 1}
+          currentEpisode={currentEpisode ?? 1}
+          onClose={() => setEpisodePanelOpen(false)}
+          onSeasonChange={handleSeasonChange}
+          onEpisodeSelect={handleEpisodeSelect}
+          episodeProgress={episodeProgress}
+        />
+      )}
 
       {/* Bottom Controls */}
       <div className="relative z-20 px-4 pb-3 space-y-1">
@@ -201,11 +258,44 @@ export function PlayerControls({
 
           {/* Right Controls */}
           <div className="flex items-center gap-1">
+            {/* Episodes (TV only) */}
+            {isTV && (
+              <button
+                type="button"
+                onClick={() => setEpisodePanelOpen((v) => !v)}
+                className={`p-2 rounded-lg hover:bg-white/10 transition-colors text-body-xs font-semibold flex items-center gap-1.5 ${
+                  episodePanelOpen
+                    ? 'text-premium-light bg-white/10'
+                    : 'text-white/80 hover:text-white'
+                }`}
+                aria-label="Episodes"
+                title="Episodes"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="2" y="4" width="20" height="16" rx="2" />
+                  <line x1="7" y1="9" x2="7.01" y2="9" />
+                  <line x1="7" y1="13" x2="7.01" y2="13" />
+                  <line x1="7" y1="17" x2="7.01" y2="17" />
+                  <line x1="11" y1="9" x2="17" y2="9" />
+                  <line x1="11" y1="13" x2="17" y2="13" />
+                  <line x1="11" y1="17" x2="15" y2="17" />
+                </svg>
+                Episodes
+              </button>
+            )}
+
             {/* Subtitles */}
             <SubtitleMenu
               subtitleTracks={subtitleTracks}
               activeSubtitle={activeSubtitle}
               onSubtitleChange={onSubtitleChange}
+            />
+
+            {/* Audio track (only shown when a stream has more than one) */}
+            <AudioMenu
+              audioTracks={audioTracks}
+              currentAudioTrack={currentAudioTrack}
+              onAudioTrackChange={onAudioTrackChange}
             />
 
             {/* Quality */}

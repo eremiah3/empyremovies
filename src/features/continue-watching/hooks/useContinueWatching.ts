@@ -112,7 +112,31 @@ export function useContinueWatching() {
 
   const removeItem = useCallback(
     async (mediaType: MediaType, mediaId: number, season?: number, episode?: number) => {
-      if (!user) return;
+      // Optimistically update the UI first so the item disappears immediately,
+      // regardless of whether we're removing from Firestore or localStorage.
+      setState((prev) => ({
+        ...prev,
+        items: prev.items.filter(
+          (item) =>
+            !(
+              item.mediaType === mediaType &&
+              item.mediaId === mediaId &&
+              item.season === (season ?? null) &&
+              item.episode === (episode ?? null)
+            ),
+        ),
+      }));
+
+      if (!user) {
+        // Unauthenticated (or Firestore-fallback) users: remove from localStorage.
+        try {
+          await localService.removeLocalContinueWatching(mediaType, mediaId, season, episode);
+        } catch (_e) {
+          // silently fail
+        }
+        return;
+      }
+
       try {
         await continueWatchingService.removeContinueWatching(
           user.uid,
@@ -121,24 +145,39 @@ export function useContinueWatching() {
           season,
           episode,
         );
-        setState((prev) => ({
-          ...prev,
-          items: prev.items.filter(
-            (item) =>
-              !(
-                item.mediaType === mediaType &&
-                item.mediaId === mediaId &&
-                item.season === (season ?? null) &&
-                item.episode === (episode ?? null)
-              ),
-          ),
-        }));
+      } catch (err) {
+        console.error('[useContinueWatching] removeItem failed', err);
+        // Re-sync from source of truth if the delete failed server-side.
+        fetchItems();
+      }
+
+      // Also clear any stale localStorage copy for this item (it may have
+      // been written there before the user signed in).
+      try {
+        await localService.removeLocalContinueWatching(mediaType, mediaId, season, episode);
       } catch (_e) {
         // silently fail
       }
     },
-    [user],
+    [user, fetchItems],
   );
 
-  return { ...state, updateProgress, removeItem, refresh: fetchItems };
+  const clearAll = useCallback(async () => {
+    const previousItems = state.items;
+    // Optimistically clear immediately.
+    setState((prev) => ({ ...prev, items: [] }));
+
+    try {
+      await Promise.all(
+        previousItems.map((item) =>
+          removeItem(item.mediaType, item.mediaId, item.season ?? undefined, item.episode ?? undefined),
+        ),
+      );
+    } catch (err) {
+      console.error('[useContinueWatching] clearAll failed', err);
+      fetchItems();
+    }
+  }, [state.items, removeItem, fetchItems]);
+
+  return { ...state, updateProgress, removeItem, clearAll, refresh: fetchItems };
 }

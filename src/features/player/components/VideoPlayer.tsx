@@ -14,6 +14,13 @@ export function VideoPlayer({
   autoPlay = true,
   startTime,
   subtitleTracks = [],
+  preferredLanguage,
+  seriesSeasons,
+  seriesEpisodes,
+  season,
+  episode,
+  onEpisodeSelect,
+  episodeProgress,
   onProgress,
   onEnded,
   onError,
@@ -22,8 +29,6 @@ export function VideoPlayer({
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [hasLoadedMedia, setHasLoadedMedia] = useState(false);
-  // Ref mirrors hasLoadedMedia so the media-event effect doesn't need to
-  // re-bind listeners whenever the state changes (avoids stale closures).
   const hasLoadedMediaRef = useRef(false);
 
   const markMediaLoaded = useCallback(() => {
@@ -86,7 +91,23 @@ export function VideoPlayer({
     [setAvailableQualities],
   );
 
-  const { setLevel: setHLSLevel } = useHLSPlayer({
+  const {
+    setLevel: setHLSLevel,
+    audioTracks,
+    currentAudioTrack,
+    setAudioTrack,
+  } = useHLSPlayer({
+    videoRef: videoRef as React.RefObject<HTMLVideoElement | null>,
+    streamUrl,
+    protocol: streamProtocol,
+    autoPlay,
+    preferredLanguage,
+    onReady: handleHLSReady,
+    onError: handleHLSError,
+    onQualityChange: handleQualityChange,
+  });
+
+  const { setLevel: setDASHLevel } = useDASHPlayer({
     videoRef: videoRef as React.RefObject<HTMLVideoElement | null>,
     streamUrl,
     protocol: streamProtocol,
@@ -96,19 +117,8 @@ export function VideoPlayer({
     onQualityChange: handleQualityChange,
   });
 
-  const { setLevel: setDASHLevel } = useDASHPlayer({
-    videoRef: videoRef as React.RefObject<HTMLVideoElement | null>,
-    streamUrl,
-    autoPlay,
-    onReady: handleHLSReady,
-    onError: handleHLSError,
-    onQualityChange: handleQualityChange,
-  });
-
-  // Pick the right quality setter based on the active protocol.
   const setLevel = streamProtocol === 'dash' ? setDASHLevel : setHLSLevel;
 
-  // Toggle subtitle tracks based on activeSubtitle selection
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -117,15 +127,11 @@ export function VideoPlayer({
     for (let i = 0; i < tracks.length; i++) {
       const track = tracks[i];
       if (!track) continue;
-      // Match by track id if available, otherwise by language code
-      const subTrack = subtitleTracks[i];
-      const isActive = activeSubtitle !== null &&
-        (subTrack?.id === activeSubtitle);
-      track.mode = isActive ? 'showing' : 'disabled';
+      const trackId = track.id || `sub-${i}`;
+      track.mode = activeSubtitle !== null && trackId === activeSubtitle ? 'showing' : 'disabled';
     }
   }, [activeSubtitle, subtitleTracks]);
 
-  // Quality change handler
   const handleQualityChangeFromUI = useCallback(
     (quality: string | 'auto') => {
       if (quality === 'auto') {
@@ -139,7 +145,6 @@ export function VideoPlayer({
     [setLevel, setCurrentQuality],
   );
 
-  // Video event handlers
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -175,10 +180,6 @@ export function VideoPlayer({
     };
 
     const handleWaiting = () => {
-      // Don't set status to 'loading' here — that would trigger the full
-      // skeleton overlay over the video on every transient network blip.
-      // Instead the player keeps showing the last frame and a small
-      // buffering indicator via the controls (status stays 'playing').
       if (!hasLoadedMediaRef.current) {
         setStatus('loading');
       }
@@ -223,7 +224,6 @@ export function VideoPlayer({
     video.addEventListener('canplaythrough', handleCanPlay);
     video.addEventListener('error', handleError_);
 
-    // Set start time if provided
     if (startTime && startTime > 0) {
       video.currentTime = startTime;
     }
@@ -244,13 +244,11 @@ export function VideoPlayer({
     };
   }, [setStatus, setCurrentTime, setDuration, setBuffered, setError, onProgress, onEnded, onError, startTime]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only handle if the target is the container or a child
       if (!container.contains(e.target as Node)) return;
 
       switch (e.code) {
@@ -300,13 +298,15 @@ export function VideoPlayer({
     return <PlayerSkeleton />;
   }
 
+  const showPlayOverlay =
+    videoRef.current?.paused && status !== 'loading' && status !== 'error';
+
   return (
     <div
       ref={containerRef}
       className={`relative aspect-video w-full rounded-glass-xl overflow-hidden bg-black shadow-glass-lg group focus:outline-none ${className}`}
       tabIndex={0}
     >
-      {/* Poster / Thumbnail */}
       {!isPlaying && posterUrl && !hasLoadedMedia && (
         <img
           src={posterUrl}
@@ -315,7 +315,25 @@ export function VideoPlayer({
         />
       )}
 
-      {/* Video Element */}
+      {showPlayOverlay && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 backdrop-blur-sm cursor-pointer transition-opacity duration-200"
+          onClick={togglePlay}
+          aria-label="Play video"
+        >
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="relative flex items-center justify-center w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/95 shadow-[0_0_40px_rgba(229,9,20,0.5)] transition-all duration-200 hover:scale-110 active:scale-90 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-black"
+            aria-label="Play"
+          >
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="black" className="ml-1">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       <video
         ref={(el) => {
           videoRef.current = el;
@@ -328,13 +346,12 @@ export function VideoPlayer({
         muted={isMuted}
         onClick={togglePlay}
         poster={posterUrl}
-        crossOrigin="anonymous"
         aria-label={title || 'Video player'}
       >
-        {/* Subtitle tracks */}
-        {subtitleTracks.map((track) => (
+        {subtitleTracks.map((track, idx) => (
           <track
             key={track.id}
+            id={track.id || `sub-${idx}`}
             src={track.url || ''}
             kind="subtitles"
             srcLang={track.languageCode}
@@ -343,28 +360,34 @@ export function VideoPlayer({
         ))}
       </video>
 
-      {/* Loading Skeleton — only before the media has loaded the first time.
-          During buffering (network dips) the video keeps its last frame and
-          the player stays visible instead of flashing a skeleton over it. */}
       {status === 'loading' && !hasLoadedMedia && !isPlaying && (
         <div className="absolute inset-0 pointer-events-none">
           <PlayerSkeleton />
         </div>
       )}
 
-      {/* Error Overlay */}
       {status === 'error' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80">
           <div className="text-center px-6">
             <div className="w-14 h-14 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-4">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-400">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="text-red-400"
+              >
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
             </div>
             <h3 className="text-display-sm font-semibold text-white mb-2">Playback Error</h3>
-            <p className="text-body text-white/60 mb-4">Could not load this video. It may not be available from the source.</p>
+            <p className="text-body text-white/60 mb-4">
+              Could not load this video. It may not be available from the source.
+            </p>
             <button
               type="button"
               onClick={() => {
@@ -381,7 +404,6 @@ export function VideoPlayer({
         </div>
       )}
 
-      {/* Controls Overlay */}
       <PlayerControls
         isPlaying={isPlaying}
         isMuted={isMuted}
@@ -396,6 +418,15 @@ export function VideoPlayer({
         currentQuality={currentQuality}
         subtitleTracks={subtitleTracks}
         activeSubtitle={activeSubtitle}
+        audioTracks={audioTracks}
+        currentAudioTrack={currentAudioTrack}
+        onAudioTrackChange={setAudioTrack}
+        seriesSeasons={seriesSeasons}
+        seriesEpisodes={seriesEpisodes}
+        currentSeason={season}
+        currentEpisode={episode}
+        onEpisodeSelect={onEpisodeSelect}
+        episodeProgress={episodeProgress}
         onPlay={() => togglePlay()}
         onPause={() => videoRef.current?.pause()}
         onSeek={(time) => {

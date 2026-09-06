@@ -75,6 +75,11 @@ export const env = {
   // TMDB API (server-side, for downloader & streaming services)
   TMDB_API_KEY: optional('TMDB_API_KEY', ''),
 
+  // US Proxy for geo-restricted streaming services (Tubi, Pluto, etc.)
+  // Free providers: ScrapingAnt (10k req/mo), ScraperAPI (1k req/mo), ScrapingBee (1k req/mo)
+  PROXY_API_KEY: optional('PROXY_API_KEY', ''),
+  PROXY_PROVIDER: optional('PROXY_PROVIDER', ''),
+
   // Is production
   get isProduction() {
     return this.NODE_ENV === 'production';
