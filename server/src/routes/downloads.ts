@@ -290,12 +290,8 @@ router.get('/stream/movie/:tmdbId', async (req, res) => {
       // DASH: FFmpeg can consume .mpd manifests directly
       streamHlsDownload(req, res, best.url, filename);
     } else {
-      // Unknown/HTML source — can't download
-      res.status(502).json({
-        error: 'This movie\'s source is not a downloadable video stream.',
-        fallback: 'open_in_browser',
-        embedUrl: `https://vidsrc.sh/embed/movie/${tmdbId}`,
-      });
+      // Unknown/HTML source — redirect to Vidsrc embed for browser playback/download
+      res.redirect(`https://vidsrc.sh/embed/movie/${tmdbId}`);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -340,11 +336,8 @@ router.get('/stream/tv/:tmdbId/:season/:episode', async (req, res) => {
     } else if (best.type === 'dash') {
       streamHlsDownload(req, res, best.url, filename);
     } else {
-      res.status(502).json({
-        error: 'This episode\'s source is not a downloadable video stream.',
-        fallback: 'open_in_browser',
-        embedUrl: `https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`,
-      });
+      // Unknown/HTML source — redirect to Vidsrc embed for browser playback/download
+      res.redirect(`https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
