@@ -111,7 +111,7 @@ export default function AdminSettingsPage() {
         <ConfigRow label="Firebase Project" value={FIREBASE_CONFIG.projectId || 'Not configured'} />
         <ConfigRow label="TMDB API Key" value={maskKey(TMDB_API_KEY)} />
         <ConfigRow label="Flutterwave Public Key" value={maskKey(FLUTTERWAVE_PUBLIC_KEY)} />
-        <ConfigRow label="Video Player" value="Videasy (player.videasy.net)" />
+        <ConfigRow label="Video Player" value="Vidsrc (vidsrc.sh)" />
       </GlassPanel>
     </div>
   );

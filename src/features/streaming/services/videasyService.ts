@@ -1,6 +1,6 @@
 import type { MediaType } from '@/shared/types/common';
 
-const VIDEASY_BASE = 'https://player.videasy.net';
+const VIDSRC_BASE = 'https://vidsrc.sh';
 
 export interface BuildEmbedUrlParams {
   mediaType: MediaType;
@@ -11,22 +11,17 @@ export interface BuildEmbedUrlParams {
 }
 
 export function buildEmbedUrl(params: BuildEmbedUrlParams): string {
-  const { mediaType, tmdbId, season, episode, progressSeconds } = params;
+  const { mediaType, tmdbId, season, episode } = params;
 
   const path =
     mediaType === 'movie'
-      ? `/movie/${tmdbId}`
-      : `/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
+      ? `/embed/movie/${tmdbId}`
+      : `/embed/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
 
-  const url = new URL(`${VIDEASY_BASE}${path}`);
-  if (progressSeconds && progressSeconds > 0) {
-    url.searchParams.set('progress', String(Math.floor(progressSeconds)));
-  }
-
-  return url.toString();
+  return `${VIDSRC_BASE}${path}`;
 }
 
-export interface VideasyPlayerEvent {
+export interface VidsrcPlayerEvent {
   progress?: number;
   timestamp?: number;
   duration?: number;
@@ -34,8 +29,8 @@ export interface VideasyPlayerEvent {
   episode?: number;
 }
 
-export function parseVideasyMessage(event: MessageEvent): VideasyPlayerEvent | null {
-  if (typeof event.origin !== 'string' || !event.origin.includes('videasy')) return null;
+export function parseVidsrcMessage(event: MessageEvent): VidsrcPlayerEvent | null {
+  if (typeof event.origin !== 'string' || !event.origin.includes('vidsrc')) return null;
 
   const payload = event.data;
   if (!payload || typeof payload !== 'object') return null;
@@ -55,7 +50,7 @@ export function parseVideasyMessage(event: MessageEvent): VideasyPlayerEvent | n
   return { progress, timestamp, duration, season, episode };
 }
 
-export function isEndedEvent(evt: VideasyPlayerEvent): boolean {
+export function isEndedEvent(evt: VidsrcPlayerEvent): boolean {
   if (typeof evt.progress === 'number' && evt.progress >= 98) return true;
   if (
     typeof evt.timestamp === 'number' &&

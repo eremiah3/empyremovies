@@ -2,10 +2,8 @@
  * Streaming Service
  *
  * Frontend API client for streaming video content.
- * FFmpeg captures video from Videasy's embed player in real-time and
- * streams it as MP4 to our custom VideoPlayer with full controls.
- *
- * The user gets Videasy's reliable sources but plays in our custom player.
+ * Vidsrc provides embed URLs and direct HLS/DASH sources for playback.
+ * Streams are served through our custom VideoPlayer with full controls.
  */
 
 import type {
@@ -24,10 +22,10 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 // without making the user wait too long.
 const TIMEOUT = 20_000;
 
-// ─── Videasy Stream Discovery ─────────────────────────────
+// ─── Vidsrc Stream Discovery ─────────────────────────────
 
 /**
- * Get available stream options for a movie via Videasy capture.
+ * Get available stream options for a movie via Vidsrc.
  */
 export async function discoverMovieStreams(tmdbId: number): Promise<StreamDiscoverResponse> {
   try {
@@ -48,7 +46,7 @@ export async function discoverMovieStreams(tmdbId: number): Promise<StreamDiscov
 }
 
 /**
- * Get available stream options for a TV episode via Videasy capture.
+ * Get available stream options for a TV episode via Vidsrc.
  */
 export async function discoverTVStreams(
   tmdbId: number,
@@ -134,7 +132,7 @@ export async function getTVPlayStream(
 
 /**
  * Get available subtitles for content.
- * Always uses OpenSubtitles — no embedded Videasy subtitle tracks.
+ * Always uses OpenSubtitles — no embedded Vidsrc subtitle tracks.
  */
 export async function getSubtitles(
   tmdbId: number,

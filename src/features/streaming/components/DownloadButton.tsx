@@ -11,7 +11,7 @@ import {
   getQualityTier,
 } from '@/features/streaming/services/downloaderService';
 
-const VIDEASY_BASE = 'https://player.videasy.net';
+const VIDSRC_BASE = 'https://vidsrc.sh';
 
 interface DownloadButtonProps {
   tmdbId: number;
@@ -180,8 +180,8 @@ export function DownloadButton({
 
   // Get embed URL for browser fallback
   const embedUrl = mediaType === 'movie'
-    ? `${VIDEASY_BASE}/movie/${tmdbId}`
-    : `${VIDEASY_BASE}/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
+    ? `${VIDSRC_BASE}/embed/movie/${tmdbId}`
+    : `${VIDSRC_BASE}/embed/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
 
   const handleOpenInBrowser = useCallback(() => {
     window.open(embedUrl, '_blank', 'noopener,noreferrer');

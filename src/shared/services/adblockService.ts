@@ -1,12 +1,12 @@
 /**
  * Ad Block Service
  *
- * Blocks ads from appearing within the Videasy embedded player
+ * Blocks ads from appearing within the Vidsrc embedded player
  * and across the platform. Uses:
  *   1. Service Worker request interception (in sw.js) for known ad domains
  *   2. MutationObserver to clean up any visible ad elements
  *
- * We do NOT inject CSP headers client-side as they break the Videasy player
+ * We do NOT inject CSP headers client-side as they break the Vidsrc player
  * and Google OAuth. CSP should be set server-side via HTTP response headers.
  */
 
@@ -15,7 +15,7 @@
 /**
  * Client-side ad blocker that runs in the browser.
  * Uses MutationObserver to detect and remove visible ad elements ONLY.
- * Selectors are carefully scoped to not interfere with the Videasy player.
+ * Selectors are carefully scoped to not interfere with the Vidsrc player.
  */
 export function startPlatformAdBlocker(): () => void {
   // Only target known ad containers — avoid generic selectors that
@@ -35,7 +35,7 @@ export function startPlatformAdBlocker(): () => void {
     for (const selector of AD_SELECTORS) {
       try {
         document.querySelectorAll(selector).forEach((el) => {
-          // Only remove if it's inside our platform DOM, not inside the Videasy iframe
+          // Only remove if it's inside our platform DOM, not inside the Vidsrc iframe
           if (el.closest('iframe') === null) {
             el.remove();
           }
@@ -69,13 +69,13 @@ export function startPlatformAdBlocker(): () => void {
 }
 
 /**
- * CSP injection is disabled — it blocks the Videasy player and Google OAuth.
+ * CSP injection is disabled — it blocks the Vidsrc player and Google OAuth.
  * CSP headers should be set at the server/reverse proxy level in production.
  * 
  * This function is kept as a no-op for compatibility but does nothing.
  */
 export function injectCSP(): void {
   // CSP is intentionally not injected client-side
-  // to avoid breaking Videasy player and Google OAuth.
+  // to avoid breaking Vidsrc player and Google OAuth.
 }
 

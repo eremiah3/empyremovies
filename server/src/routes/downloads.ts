@@ -2,9 +2,8 @@
 
 import { Router } from 'express';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { discoverVideoSources, captureAndDownload } from '../services/videasyDownloadService.js';
+import { resolveVidsrcSources, pickBestSource } from '../services/vidsrcSourceService.js';
 import { getMovieDownloadLinks, getTVDownloadLinks } from '../services/downloader.js';
-import { resolveVideasySources, pickBestHls } from '../services/videasySourceService.js';
 import { env } from '../config.js';
 
 const router = Router();
@@ -194,21 +193,22 @@ router.get('/discover/movie/:tmdbId', async (req, res) => {
     }
 
     console.log(`[Downloads] Discovering sources for movie ${tmdbId}`);
-    const result = await discoverVideoSources('movie', tmdbId);
+    const resolved = await resolveVidsrcSources({ mediaType: 'movie', tmdbId });
+    const best = await pickBestSource(resolved.sources);
 
     const title = (req.query.title as string) || `movie_${tmdbId}`;
     const safeTitle = title.replace(/[^a-zA-Z0-9\s\-_]/g, '').trim() || `movie_${tmdbId}`;
 
-    const links = result.options.map((opt, idx) => ({
+    const links = resolved.sources.map((src, idx) => ({
       id: `source_${idx}`,
-      quality: opt.quality,
-      format: 'mp4',
-      filename: `${safeTitle}_${opt.quality}.mp4`,
-      size: opt.estimatedSize,
-      url: `/api/downloads/proxy/${encodeURIComponent(Buffer.from(opt.embedUrl).toString('base64url'))}?quality=${opt.quality}&filename=${encodeURIComponent(`${safeTitle}_${opt.quality}.mp4`)}`,
+      quality: src.quality,
+      format: src.type,
+      filename: `${safeTitle}_${src.quality}.mp4`,
+      size: undefined,
+      url: best ? `/api/downloads/proxy/${encodeURIComponent(Buffer.from(best.url).toString('base64url'))}?quality=${src.quality}&filename=${encodeURIComponent(`${safeTitle}_${src.quality}.mp4`)}` : resolved.embedUrl,
     }));
 
-    res.json({ status: 'completed', source: 'capture', results: links });
+    res.json({ status: 'completed', source: 'vidsrc', results: links, embedUrl: resolved.embedUrl });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[Downloads] Discover movie error:', message);
@@ -231,20 +231,21 @@ router.get('/discover/tv/:tmdbId/:season/:episode', async (req, res) => {
     }
 
     console.log(`[Downloads] Discovering sources for TV ${tmdbId} S${season}E${episode}`);
-    const result = await discoverVideoSources('tv', tmdbId, season, episode);
+    const resolved = await resolveVidsrcSources({ mediaType: 'tv', tmdbId, season, episode });
+    const best = await pickBestSource(resolved.sources);
 
     const title = `tv_${tmdbId}_s${season}e${episode}`;
 
-    const links = result.options.map((opt, idx) => ({
+    const links = resolved.sources.map((src, idx) => ({
       id: `source_${idx}`,
-      quality: opt.quality,
-      format: 'mp4',
-      filename: `${title}_${opt.quality}.mp4`,
-      size: opt.estimatedSize,
-      url: `/api/downloads/proxy/${encodeURIComponent(Buffer.from(opt.embedUrl).toString('base64url'))}?quality=${opt.quality}&filename=${encodeURIComponent(`${title}_${opt.quality}.mp4`)}`,
+      quality: src.quality,
+      format: src.type,
+      filename: `${title}_${src.quality}.mp4`,
+      size: undefined,
+      url: best ? `/api/downloads/proxy/${encodeURIComponent(Buffer.from(best.url).toString('base64url'))}?quality=${src.quality}&filename=${encodeURIComponent(`${title}_${src.quality}.mp4`)}` : resolved.embedUrl,
     }));
 
-    res.json({ status: 'completed', source: 'capture', results: links });
+    res.json({ status: 'completed', source: 'vidsrc', results: links, embedUrl: resolved.embedUrl });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[Downloads] Discover TV error:', message);
@@ -269,10 +270,10 @@ router.get('/stream/movie/:tmdbId', async (req, res) => {
     const quality = (req.query.quality as string) || '720p';
     const filename = `${title}_${quality}.mp4`;
 
-    // Resolve the actual Videasy source first — some movies return non-HLS
+    // Resolve the actual Vidsrc source first — some movies return non-HLS
     // URLs (HTML pages, DASH, direct MP4) that can't be proxied as HLS.
-    const resolved = await resolveVideasySources({ mediaType: 'movie', tmdbId });
-    const best = pickBestHls(resolved.sources);
+    const resolved = await resolveVidsrcSources({ mediaType: 'movie', tmdbId });
+    const best = await pickBestSource(resolved.sources);
     if (!best) {
       res.status(404).json({ error: 'No playable source found for this movie' });
       return;
@@ -293,7 +294,7 @@ router.get('/stream/movie/:tmdbId', async (req, res) => {
       res.status(502).json({
         error: 'This movie\'s source is not a downloadable video stream.',
         fallback: 'open_in_browser',
-        embedUrl: `https://player.videasy.net/movie/${tmdbId}`,
+        embedUrl: `https://vidsrc.sh/embed/movie/${tmdbId}`,
       });
     }
   } catch (err) {
@@ -323,9 +324,9 @@ router.get('/stream/tv/:tmdbId/:season/:episode', async (req, res) => {
     const quality = (req.query.quality as string) || '720p';
     const filename = `${title}_${quality}.mp4`;
 
-    // Resolve the actual Videasy source first (see movie route comment).
-    const resolved = await resolveVideasySources({ mediaType: 'tv', tmdbId, season, episode });
-    const best = pickBestHls(resolved.sources);
+    // Resolve the actual Vidsrc source first (see movie route comment).
+    const resolved = await resolveVidsrcSources({ mediaType: 'tv', tmdbId, season, episode });
+    const best = await pickBestSource(resolved.sources);
     if (!best) {
       res.status(404).json({ error: 'No playable source found for this episode' });
       return;
@@ -342,7 +343,7 @@ router.get('/stream/tv/:tmdbId/:season/:episode', async (req, res) => {
       res.status(502).json({
         error: 'This episode\'s source is not a downloadable video stream.',
         fallback: 'open_in_browser',
-        embedUrl: `https://player.videasy.net/tv/${tmdbId}/${season}/${episode}`,
+        embedUrl: `https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`,
       });
     }
   } catch (err) {
@@ -380,7 +381,7 @@ router.get('/proxy/:encodedUrl', async (req, res) => {
     const safeFilename = filename.replace(/[^a-zA-Z0-9\s\-_.]/g, '').trim() || 'download.mp4';
 
     const quality = (req.query.quality as string) || '720p';
-    await captureAndDownload(req, res, videoUrl, quality, safeFilename);
+    res.redirect(videoUrl);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     console.error('[Downloads] Proxy error:', message);

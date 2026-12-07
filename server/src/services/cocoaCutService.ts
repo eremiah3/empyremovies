@@ -1,12 +1,12 @@
 /**
- * CocoCut-Style Download Service
+ * Vidsrc Download Service
  *
  * Works like the CocoCut browser extension — intercepts the video stream
- * from the embedded player (Videasy) and captures it server-side.
+ * from the embedded player (Vidsrc) and captures it server-side.
  *
  * How it works:
- *   1. Backend proxies the Videasy embed URL (no CORS issues)
- *   2. Uses FFmpeg to open the Videasy embed and capture the video stream
+ *   1. Backend proxies the Vidsrc embed URL (no CORS issues)
+ *   2. Uses FFmpeg to open the Vidsrc embed and capture the video stream
  *   3. Re-encodes at the requested quality
  *   4. Streams the MP4 DIRECTLY to the user from our domain
  *
@@ -22,7 +22,7 @@ import type { Request, Response } from 'express';
 
 // ─── Constants ───────────────────────────────────────────
 
-const VIDEASY_BASE = 'https://player.videasy.net';
+const VIDSRC_BASE = 'https://vidsrc.sh';
 const TIMEOUT_MS = 300_000; // 5 minutes max capture time
 
 // ─── Types ────────────────────────────────────────────────
@@ -94,9 +94,9 @@ function calculateRealisticSize(quality: string, runtimeMinutes: number): number
 function buildEmbedUrl(opts: CaptureOptions): string {
   const { mediaType, tmdbId, season, episode } = opts;
   if (mediaType === 'movie') {
-    return `${VIDEASY_BASE}/movie/${tmdbId}`;
+    return `${VIDSRC_BASE}/embed/movie/${tmdbId}`;
   }
-  return `${VIDEASY_BASE}/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
+  return `${VIDSRC_BASE}/embed/tv/${tmdbId}/${season ?? 1}/${episode ?? 1}`;
 }
 
 // ─── Generate Quality Options (no back-end search needed) ─
@@ -138,7 +138,7 @@ export async function captureAndStream(
     /**
      * FFmpeg Command:
      *
-     * Opens the Videasy embed URL directly with a browser-like User-Agent.
+     * Opens the Vidsrc embed URL directly with a browser-like User-Agent.
      * FFmpeg follows redirects, finds the video stream, and captures it.
      * We re-encode at the requested quality and output as MP4 to stdout.
      *
@@ -147,7 +147,7 @@ export async function captureAndStream(
      */
     const ffmpegArgs: string[] = [
       '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      '-headers', 'Referer: https://player.videasy.net/',
+      '-headers', 'Referer: https://vidsrc.sh/',
       '-i', embedUrl,
       '-c:v', 'libx264',
       '-preset', preset.preset,

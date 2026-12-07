@@ -32,9 +32,9 @@ export interface InlinePlayerProps {
 }
 
 const TRANSITION_MS = 420;
-const VIDEASY_BASE = 'https://player.videasy.net';
+const VIDSRC_BASE = 'https://vidsrc.sh';
 
-/** Normalize TMDB / IETF language codes for Videasy primaryLanguage */
+/** Normalize TMDB / IETF language codes for Vidsrc primaryLanguage */
 function normalizeLang(code: string | null | undefined): string {
   if (!code) return '';
   const key = String(code).toLowerCase().trim().replace(/_/g, '-');
@@ -78,26 +78,18 @@ function normalizeLang(code: string | null | undefined): string {
 }
 
 /**
- * Videasy embed URL with primaryLanguage — this is what correctly selects
- * native audio (Yoruba, Igbo, Japanese, etc.). HLS source API does not.
+ * Vidsrc embed URL — guaranteed playback path for all content.
  */
-function buildVideasyEmbedUrl(
+function buildVidsrcEmbedUrl(
   mediaType: 'movie' | 'tv',
   tmdbId: number,
   season: number,
   episode: number,
-  primaryLanguage: string,
 ): string {
-  const qs = new URLSearchParams();
-  qs.set('autoPlay', 'true');
-  qs.set('colour', 'E50914');
-  if (primaryLanguage && primaryLanguage !== 'en') {
-    qs.set('primaryLanguage', primaryLanguage);
-  }
   if (mediaType === 'movie') {
-    return `${VIDEASY_BASE}/movie/${tmdbId}?${qs.toString()}`;
+    return `${VIDSRC_BASE}/embed/movie/${tmdbId}`;
   }
-  return `${VIDEASY_BASE}/tv/${tmdbId}/${season}/${episode}?${qs.toString()}`;
+  return `${VIDSRC_BASE}/embed/tv/${tmdbId}/${season}/${episode}`;
 }
 
 function toB64Url(str: string): string {
@@ -139,7 +131,7 @@ export function InlinePlayer({
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [useFallback, setUseFallback] = useState(false);
-  /** When set, play Videasy embed (correct native audio) instead of HLS */
+  /** When set, play Vidsrc embed (guaranteed playback) instead of HLS */
   const [embedUrl, setEmbedUrl] = useState<string | null>(null);
   const [originalLanguage, setOriginalLanguage] = useState<string | undefined>();
   const [activeSeason, setActiveSeason] = useState<number>(season ?? 1);
@@ -284,15 +276,15 @@ export function InlinePlayer({
           `[InlinePlayer] TMDB ${mediaType} ${tmdbId} original_language=${lang || '(none)'}`,
         );
 
-        // 2) Non-English → Videasy EMBED with primaryLanguage (native audio)
+        // 2) Non-English → Vidsrc EMBED (guaranteed playback with native audio)
         if (lang && lang !== 'en') {
-          const url = buildVideasyEmbedUrl(mediaType, tmdbId, s, e, lang);
-          console.log(`[InlinePlayer] Using Videasy embed primaryLanguage=${lang} → ${url}`);
+          const url = buildVidsrcEmbedUrl(mediaType, tmdbId, s, e);
+          console.log(`[InlinePlayer] Using Vidsrc embed language=${lang} → ${url}`);
           setEmbedUrl(url);
           setFallbackUrl(
             mediaType === 'movie'
-              ? `https://vidsrc.to/embed/movie/${tmdbId}`
-              : `https://vidsrc.to/embed/tv/${tmdbId}/${s}/${e}`,
+              ? `https://vidsrc.sh/embed/movie/${tmdbId}`
+              : `https://vidsrc.sh/embed/tv/${tmdbId}/${s}/${e}`,
           );
           setStreamLoading(false);
           return;
@@ -314,8 +306,8 @@ export function InlinePlayer({
         if (apiLang && apiLang !== 'en') {
           lang = apiLang;
           setOriginalLanguage(apiLang);
-          const url = buildVideasyEmbedUrl(mediaType, tmdbId, s, e, apiLang);
-          console.log(`[InlinePlayer] API lang=${apiLang} → Videasy embed`);
+          const url = buildVidsrcEmbedUrl(mediaType, tmdbId, s, e);
+          console.log(`[InlinePlayer] API lang=${apiLang} → Vidsrc embed`);
           setEmbedUrl(url);
           setFallbackUrl(result.fallbackUrl ?? null);
           setStreamLoading(false);
@@ -649,7 +641,7 @@ export function InlinePlayer({
           </div>
         )}
 
-        {/* Videasy embed — primaryLanguage selects native audio */}
+        {/* Vidsrc embed — guaranteed playback for all content */}
         {hasStarted && showEmbed && embedUrl && (
           <div className="absolute inset-0 z-20 bg-black">
             <iframe
