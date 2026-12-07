@@ -1,14 +1,18 @@
 import { useEffect, useRef } from 'react';
-import { parseVideasyMessage, isEndedEvent, type VideasyPlayerEvent } from '@/features/streaming/services/videasyService';
+import {
+  isEndedEvent,
+  parseVidsrcMessage,
+  type VidsrcPlayerEvent,
+} from '@/features/streaming/services/videasyService';
 
 interface UseVideasyPlayerEventsParams {
   enabled: boolean;
-  onProgress?: (event: VideasyPlayerEvent) => void;
+  onProgress?: (event: VidsrcPlayerEvent) => void;
   onEnded?: () => void;
 }
 
-// Best-effort listener for Videasy's (unverified) postMessage telemetry.
-// If Videasy never sends anything, onProgress/onEnded simply never fire —
+// Best-effort listener for VidSrc's (unverified) postMessage telemetry.
+// If VidSrc never sends anything, onProgress/onEnded simply never fire —
 // every other player feature is built to work without this.
 export function useVideasyPlayerEvents({ enabled, onProgress, onEnded }: UseVideasyPlayerEventsParams) {
   const onProgressRef = useRef(onProgress);
@@ -23,7 +27,7 @@ export function useVideasyPlayerEvents({ enabled, onProgress, onEnded }: UseVide
     if (!enabled) return;
 
     function handleMessage(event: MessageEvent) {
-      const parsed = parseVideasyMessage(event);
+      const parsed = parseVidsrcMessage(event);
       if (!parsed) return;
 
       onProgressRef.current?.(parsed);
