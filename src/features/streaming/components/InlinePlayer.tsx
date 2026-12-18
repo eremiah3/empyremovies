@@ -32,7 +32,7 @@ export interface InlinePlayerProps {
 }
 
 const TRANSITION_MS = 420;
-const VIDSRC_BASE = 'https://vidsrc.sh';
+const VIDSRC_BASE = 'https://vidsrc.mov';
 
 /** Normalize TMDB / IETF language codes for Vidsrc primaryLanguage */
 function normalizeLang(code: string | null | undefined): string {
@@ -283,8 +283,8 @@ export function InlinePlayer({
           setEmbedUrl(url);
           setFallbackUrl(
             mediaType === 'movie'
-              ? `https://vidsrc.sh/embed/movie/${tmdbId}`
-              : `https://vidsrc.sh/embed/tv/${tmdbId}/${s}/${e}`,
+              ? `https://vidsrc.mov/embed/movie/${tmdbId}`
+              : `https://vidsrc.mov/embed/tv/${tmdbId}/${s}/${e}`,
           );
           setStreamLoading(false);
           return;

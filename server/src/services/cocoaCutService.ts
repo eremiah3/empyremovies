@@ -22,7 +22,7 @@ import type { Request, Response } from 'express';
 
 // ─── Constants ───────────────────────────────────────────
 
-const VIDSRC_BASE = 'https://vidsrc.sh';
+const VIDSRC_BASE = 'https://vidsrc.mov';
 const TIMEOUT_MS = 300_000; // 5 minutes max capture time
 
 // ─── Types ────────────────────────────────────────────────
@@ -147,7 +147,7 @@ export async function captureAndStream(
      */
     const ffmpegArgs: string[] = [
       '-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      '-headers', 'Referer: https://vidsrc.sh/',
+      '-headers', 'Referer: https://vidsrc.mov/',
       '-i', embedUrl,
       '-c:v', 'libx264',
       '-preset', preset.preset,

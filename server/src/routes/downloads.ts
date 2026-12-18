@@ -3,7 +3,9 @@
 import { Router } from 'express';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { resolveVidsrcSources, pickBestSource } from '../services/vidsrcSourceService.js';
-import { getMovieDownloadLinks, getTVDownloadLinks } from '../services/downloader.js';
+import { getMovieDownloadLinks, getTVDownloadLinks, handleDownload } from '../services/downloader.js';
+import type { CaptureOptions } from '../services/cocoaCutService.js';
+import { captureAndStream } from '../services/cocoaCutService.js';
 import { env } from '../config.js';
 
 const router = Router();
@@ -290,8 +292,15 @@ router.get('/stream/movie/:tmdbId', async (req, res) => {
       // DASH: FFmpeg can consume .mpd manifests directly
       streamHlsDownload(req, res, best.url, filename);
     } else {
-      // Unknown/HTML source — redirect to Vidsrc embed for browser playback/download
-      res.redirect(`https://vidsrc.sh/embed/movie/${tmdbId}`);
+      // Unknown/HTML source or no best source found — use CocoCut-style FFmpeg capture
+      // from the Vidsrc embed URL. This works like the CocoCut browser extension.
+      const opts: CaptureOptions = {
+        mediaType: 'movie',
+        tmdbId,
+        quality: (req.query.quality as string) || '720p',
+        filename: filename.replace('.mp4', '') + '.mp4',
+      };
+      await captureAndStream(req, res, opts);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
@@ -336,8 +345,17 @@ router.get('/stream/tv/:tmdbId/:season/:episode', async (req, res) => {
     } else if (best.type === 'dash') {
       streamHlsDownload(req, res, best.url, filename);
     } else {
-      // Unknown/HTML source — redirect to Vidsrc embed for browser playback/download
-      res.redirect(`https://vidsrc.sh/embed/tv/${tmdbId}/${season}/${episode}`);
+      // Unknown/HTML source or no best source found — use CocoCut-style FFmpeg capture
+      // from the Vidsrc embed URL. This works like the CocoCut browser extension.
+      const opts: CaptureOptions = {
+        mediaType: 'tv',
+        tmdbId,
+        season,
+        episode,
+        quality: (req.query.quality as string) || '720p',
+        filename: filename.replace('.mp4', '') + '.mp4',
+      };
+      await captureAndStream(req, res, opts);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
