@@ -1,6 +1,6 @@
 import type { MediaType } from '@/shared/types/common';
 
-const VIDSRC_BASE = 'https://vidsrc.mov';
+const VIDSRC_BASE = 'https://videasy.xyz';
 
 export interface BuildEmbedUrlParams {
   mediaType: MediaType;

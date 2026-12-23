@@ -11,7 +11,7 @@ import {
   getQualityTier,
 } from '@/features/streaming/services/downloaderService';
 
-const VIDSRC_BASE = 'https://vidsrc.mov';
+const VIDSRC_BASE = 'https://videasy.xyz';
 
 interface DownloadButtonProps {
   tmdbId: number;

@@ -7,10 +7,10 @@
  */
 import { env } from '../config.js';
 
-const VIDSRC_BASE = 'https://vidsrc.mov';
+const VIDSRC_BASE = 'https://videasy.xyz';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-const REFERER = 'https://vidsrc.mov/';
+const REFERER = 'https://videasy.xyz/';
 
 const CACHE_TTL = 60_000;
 
@@ -122,7 +122,7 @@ async function tryResolveDirectSource(
     if (matches) {
       for (const raw of matches) {
         const url = raw.startsWith('//') ? `https:${raw}` : raw;
-        if (!url.includes('vidsrc.mov') && !url.includes('vidsrc')) {
+        if (!url.includes('videasy.xyz') && !url.includes('videasy')) {
           sources.push({
             url,
             quality: 'auto',
