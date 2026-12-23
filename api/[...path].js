@@ -1,6 +1,6 @@
-const { Readable } = require('node:stream');
+import { Readable } from 'node:stream';
 
-module.exports = async function apiProxy(req, res) {
+export default async function apiProxy(req, res) {
   const backendUrl = (process.env.API_BASE_URL || process.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
   if (!backendUrl) {
