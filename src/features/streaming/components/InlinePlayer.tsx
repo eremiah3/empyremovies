@@ -290,7 +290,10 @@ export function InlinePlayer({
             : await getTVManifest(tmdbId, s, e);
 
         if (!result) {
-          setStreamError(true);
+          const directEmbedUrl = buildVidsrcEmbedUrl(mediaType, tmdbId, s, e);
+          console.warn('[InlinePlayer] Stream API unavailable; using direct embed fallback');
+          setEmbedUrl(directEmbedUrl);
+          setFallbackUrl(directEmbedUrl);
           return;
         }
 
@@ -355,8 +358,11 @@ export function InlinePlayer({
             setSubtitleTracks(combined);
           })
           .catch(() => setSubtitleTracks(embeddedTracks));
-      } catch {
-        setStreamError(true);
+      } catch (error) {
+        console.error('[InlinePlayer] Stream lookup failed; using direct embed fallback', error);
+        const directEmbedUrl = buildVidsrcEmbedUrl(mediaType, tmdbId, s, e);
+        setEmbedUrl(directEmbedUrl);
+        setFallbackUrl(directEmbedUrl);
       } finally {
         setStreamLoading(false);
       }
