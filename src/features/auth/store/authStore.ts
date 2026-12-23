@@ -37,12 +37,14 @@ type SubscriptionFields = Pick<
 
 export interface AuthState {
   user: AuthUser | null;
+  localPhotoURL: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   initialized: boolean;
   firestoreSyncError: string | null;
 
   setUser: (user: AuthUser | null) => void;
+  setLocalPhotoURL: (photoURL: string | null) => void;
   setLoading: (loading: boolean) => void;
   setInitialized: (initialized: boolean) => void;
   updateSubscription: (fields: SubscriptionFields) => void;
@@ -57,6 +59,7 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      localPhotoURL: null,
       isAuthenticated: false,
       isLoading: true,
       initialized: false,
@@ -68,6 +71,8 @@ export const useAuthStore = create<AuthState>()(
           isAuthenticated: !!user,
           isLoading: false,
         }),
+
+      setLocalPhotoURL: (localPhotoURL) => set({ localPhotoURL }),
 
       setLoading: (isLoading) => set({ isLoading }),
 
@@ -96,6 +101,7 @@ export const useAuthStore = create<AuthState>()(
       name: 'etmovies-auth',
       partialize: (state) => ({
         user: state.user,
+        localPhotoURL: state.localPhotoURL,
         isAuthenticated: state.isAuthenticated,
       }),
     },

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/features/auth/store/authStore';
 import { ROUTES } from '@/shared/constants/routes';
 import { InstallButton } from '@/shared/components/InstallButton';
@@ -156,16 +156,6 @@ function GearIcon({ className }: { className?: string }) {
   );
 }
 
-function LogoutIcon({ className }: { className?: string }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className={className}>
-      <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
-      <path d="M16 17l5-5-5-5" />
-      <path d="M21 12H9" />
-    </svg>
-  );
-}
-
 const NAV_ITEMS: NavItem[] = [
   { to: ROUTES.HOME, label: 'Home', icon: HomeIcon },
   { to: ROUTES.SEARCH, label: 'Search', icon: SearchIcon },
@@ -195,18 +185,8 @@ interface SidebarProps {
 
 export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
   const user = useAuthStore((state) => state.user);
-  const logout = useAuthStore((state) => state.logout);
   const location = useLocation();
-  const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
-  const handleLogout = async () => {
-    const { auth } = await import('@/shared/services/firebase');
-    const { signOut } = await import('firebase/auth');
-    await signOut(auth);
-    logout();
-    onCloseMobile();
-    navigate(ROUTES.HOME);
-  };
 
   return (
     <>
@@ -283,14 +263,6 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
                   </Link>
                 );
               })}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-glass text-body-sm font-medium text-text-secondary hover:text-red-400 hover:bg-red-500/10 transition-colors duration-fast"
-              >
-                <LogoutIcon className="flex-shrink-0" />
-                Logout
-              </button>
             </>
           )}
         </nav>

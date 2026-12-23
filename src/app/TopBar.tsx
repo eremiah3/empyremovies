@@ -10,6 +10,7 @@ interface TopBarProps {
 
 export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
   const user = useAuthStore((state) => state.user);
+  const localPhotoURL = useAuthStore((state) => state.localPhotoURL);
   const { mode, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -91,9 +92,9 @@ export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
           aria-label="Open profile"
           title="Profile"
         >
-          {user?.photoURL ? (
+          {localPhotoURL || user?.photoURL ? (
             <img
-              src={user.photoURL}
+              src={localPhotoURL || user?.photoURL || undefined}
               alt=""
               className="w-full h-full rounded-full object-cover"
             />

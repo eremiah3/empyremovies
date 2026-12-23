@@ -1,16 +1,13 @@
-import { useState, useRef, useEffect, useCallback, Fragment } from 'react';
+import { useState, useRef, useEffect, Fragment } from 'react';
 import { useAuthStore } from '@/features/auth/store/authStore';
-import { GlassPanel } from '@/shared/components/GlassPanel';
 import { GlassCard } from '@/shared/components/GlassCard';
-import { Button } from '@/shared/components/Button';
-import { Input } from '@/shared/components/Input';
 import { ContinueWatchingRow } from '@/features/continue-watching/components/ContinueWatchingRow';
 import { SimpleMediaRow } from '@/features/user-dashboard/components/SimpleMediaRow';
 import { AvatarCropModal } from '@/features/user-dashboard/components/AvatarCropModal';
 import { useWatchlist } from '@/features/watchlist/hooks/useWatchlist';
 import { useFavorites } from '@/features/favorites/hooks/useFavorites';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
-import { validateAvatarFile, uploadAvatar } from '@/features/user-dashboard/services/avatarService';
+import { blobToDataUrl, validateAvatarFile, uploadAvatar } from '@/features/user-dashboard/services/avatarService';
 import { tmdbService } from '@/shared/services/tmdb';
 import { getBackdropUrl, getFallbackBackdrop } from '@/shared/utils/imageHelpers';
 import { Link } from 'react-router-dom';
@@ -53,42 +50,18 @@ function AnimatedCounter({ value, suffix = '' }: { value: number; suffix?: strin
   return <>{display}{suffix}</>;
 }
 
-// ─── Premium Crown ───────────────────────────────────────
-function PremiumCrown({ className }: { className?: string }) {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      className={cn('text-premium-light', className)}
-    >
-      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-    </svg>
-  );
-}
-
 // ─── Dashboard Page ──────────────────────────────────────
 export default function DashboardPage() {
-  const { user, updateProfile, logout } = useAuthStore();
-  const [displayName, setDisplayName] = useState(user?.displayName ?? '');
-  const [username, setUsername] = useState(user?.username ?? '');
-  const [phone, setPhone] = useState(user?.phone ?? '');
-  const [country, setCountry] = useState(user?.country ?? '');
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const { user, localPhotoURL, setLocalPhotoURL, updateProfile } = useAuthStore();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [avatarError, setAvatarError] = useState('');
+  const [avatarNotice, setAvatarNotice] = useState('');
   const [avatarCacheBuster, setAvatarCacheBuster] = useState(0);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   // Instant local preview shown the moment the user confirms the crop,
   // swapped out once the real upload finishes (or reverted if it fails).
   const [localAvatarPreview, setLocalAvatarPreview] = useState<string | null>(null);
-  const [verifyLoading, setVerifyLoading] = useState<'send' | 'refresh' | null>(null);
-  const [verifyMessage, setVerifyMessage] = useState('');
-  const [verifyError, setVerifyError] = useState('');
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -119,42 +92,12 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const handleSaveProfile = useCallback(async () => {
-    if (!user) return;
-    setSaving(true);
-    setSaveError('');
-    try {
-      const { auth, db } = await import('@/shared/services/firebase');
-      const { updateProfile: updateFirebaseProfile } = await import('firebase/auth');
-      const { doc, updateDoc, serverTimestamp } = await import('firebase/firestore');
-
-      if (auth.currentUser && displayName !== user.displayName) {
-        await updateFirebaseProfile(auth.currentUser, { displayName });
-      }
-
-      const patch = {
-        displayName,
-        username: username.trim() || null,
-        phone: phone.trim() || null,
-        country: country.trim() || null,
-      };
-      await updateDoc(doc(db, 'users', user.uid), { ...patch, updatedAt: serverTimestamp() });
-      updateProfile(patch);
-      setEditingProfile(false);
-    } catch (err) {
-      console.error('[DashboardPage] profile save failed', err);
-      setSaveError('Could not save changes. Please check your connection and try again.');
-    } finally {
-      setSaving(false);
-    }
-  }, [user, displayName, username, phone, country, updateProfile]);
-
   const handleAvatarClick = () => fileInputRef.current?.click();
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !user) return;
+    if (!file) return;
 
     const validationError = validateAvatarFile(file);
     if (validationError) {
@@ -174,33 +117,45 @@ export default function DashboardPage() {
   const handleCropConfirm = async (blob: Blob) => {
     if (cropSrc) URL.revokeObjectURL(cropSrc);
     setCropSrc(null);
-    if (!user) return;
 
-    // Show the cropped image immediately — no waiting on the network.
-    // This is a local, in-memory URL pointing at the blob itself.
     const instantPreview = URL.createObjectURL(blob);
     setLocalAvatarPreview(instantPreview);
 
     setAvatarError('');
+    setAvatarNotice('');
     setUploadingAvatar(true);
     setUploadProgress(0);
     try {
-      const photoURL = await uploadAvatar(user.uid, blob, (percent) => {
-        setUploadProgress(percent);
-      });
-      const { auth } = await import('@/shared/services/firebase');
-      const { updateProfile: updateFirebaseProfile } = await import('firebase/auth');
-      if (auth.currentUser) {
-        await updateFirebaseProfile(auth.currentUser, { photoURL });
+      if (user) {
+        try {
+          const photoURL = await uploadAvatar(user.uid, blob, (percent) => {
+            setUploadProgress(percent);
+          });
+          const { auth } = await import('@/shared/services/firebase');
+          const { updateProfile: updateFirebaseProfile } = await import('firebase/auth');
+          if (auth.currentUser) {
+            await updateFirebaseProfile(auth.currentUser, { photoURL });
+          }
+          updateProfile({ photoURL });
+          setLocalPhotoURL(null);
+          setAvatarCacheBuster(Date.now());
+          setAvatarNotice('Your profile photo is saved to your account.');
+        } catch (err) {
+          console.error('[DashboardPage] cloud avatar upload failed; saving locally', err);
+          setLocalPhotoURL(await blobToDataUrl(blob));
+          setAvatarNotice('Cloud upload failed. Your photo is saved on this device only.');
+        }
+      } else {
+        const photoURL = await blobToDataUrl(blob);
+        setLocalPhotoURL(photoURL);
+        setAvatarNotice('Your profile photo is saved on this device only.');
       }
-      updateProfile({ photoURL });
-      setAvatarCacheBuster(Date.now());
     } catch (err) {
       console.error('[DashboardPage] avatar upload failed', err);
       const code = (err as { code?: string })?.code;
       const message =
         code === 'storage/unauthorized'
-          ? 'You do not have permission to upload this. Please sign in again.'
+          ? 'You do not have permission to upload this photo.'
           : code === 'storage/quota-exceeded'
             ? 'Storage quota exceeded. Please contact support.'
             : 'Upload failed. Please check your connection and try again.';
@@ -216,53 +171,6 @@ export default function DashboardPage() {
     }
   };
 
-  const handleSendVerification = async () => {
-    setVerifyLoading('send');
-    setVerifyError('');
-    setVerifyMessage('');
-    try {
-      const { sendVerificationEmail } = await import('@/features/auth/services/emailVerificationService');
-      await sendVerificationEmail();
-      setVerifyMessage('Verification email sent — check your inbox.');
-    } catch (err) {
-      console.error('[DashboardPage] send verification email failed', err);
-      setVerifyError('Could not send the verification email. Please try again shortly.');
-    } finally {
-      setVerifyLoading(null);
-    }
-  };
-
-  const handleRefreshVerification = async () => {
-    setVerifyLoading('refresh');
-    setVerifyError('');
-    setVerifyMessage('');
-    try {
-      const { refreshVerificationStatus } = await import('@/features/auth/services/emailVerificationService');
-      const verified = await refreshVerificationStatus();
-      updateProfile({ emailVerified: verified });
-      setVerifyMessage(verified ? 'Email verified!' : 'Still not verified — check your inbox or spam folder.');
-    } catch (err) {
-      console.error('[DashboardPage] refresh verification status failed', err);
-      setVerifyError('Could not check verification status. Please try again.');
-    } finally {
-      setVerifyLoading(null);
-    }
-  };
-
-  const handleLogout = async () => {
-    const { auth } = await import('@/shared/services/firebase');
-    const { signOut } = await import('firebase/auth');
-    await signOut(auth);
-    logout();
-  };
-
-  const isPremium = user?.role === 'premium' || user?.role === 'admin';
-  const isAdmin = user?.role === 'admin';
-  const roleLabel = isAdmin ? 'Admin' : isPremium ? 'Premium Member' : 'Free Member';
-  const memberSince = user?.createdAt
-    ? user.createdAt.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    : '—';
-
   // Compute stats
   const moviesWatched = continueWatchingItems.filter((i) => i.mediaType === 'movie').length;
   const tvEpisodesWatched = continueWatchingItems.filter((i) => i.mediaType === 'tv').length;
@@ -270,13 +178,12 @@ export default function DashboardPage() {
   const hoursStreamed = Math.round(totalSeconds / 3600);
 
   // Local blob preview takes priority — it renders instantly, with no network round trip.
-  const avatarSrc = localAvatarPreview
-    ? localAvatarPreview
-    : user?.photoURL
-      ? avatarCacheBuster
-        ? `${user.photoURL}${user.photoURL.includes('?') ? '&' : '?'}v=${avatarCacheBuster}`
-        : user.photoURL
-      : null;
+  const savedPhotoURL = localPhotoURL || user?.photoURL;
+  const avatarSrc = localAvatarPreview || (savedPhotoURL
+    ? user?.photoURL && avatarCacheBuster
+      ? `${user.photoURL}${user.photoURL.includes('?') ? '&' : '?'}v=${avatarCacheBuster}`
+      : savedPhotoURL
+    : null);
 
   const watchlistRowItems = watchlistItems.map((item) => ({
     id: item.id,
@@ -319,7 +226,7 @@ export default function DashboardPage() {
             className={cn(
               'group relative w-36 h-36 rounded-full flex-shrink-0 focus:outline-none',
               'shadow-glass-xl transition-transform duration-normal hover:scale-105',
-              isPremium ? 'ring-4 ring-premium/60' : 'ring-4 ring-white/90',
+              'ring-4 ring-white/90',
             )}
             aria-label="Change profile photo"
           >
@@ -329,7 +236,7 @@ export default function DashboardPage() {
               <div
                 className={cn(
                   'w-full h-full rounded-full flex items-center justify-center text-display-xl font-display font-bold',
-                  isPremium ? 'bg-premium/20 text-premium-light' : 'bg-accent/20 text-accent-light',
+                  'bg-accent/20 text-accent-light',
                 )}
               >
                 {user?.displayName?.charAt(0)?.toUpperCase() ?? 'U'}
@@ -359,7 +266,7 @@ export default function DashboardPage() {
             {/* Camera button badge */}
             <span className={cn(
               'absolute bottom-1 right-1 w-9 h-9 rounded-full flex items-center justify-center shadow-glass-sm border-2',
-              isPremium ? 'bg-premium border-premium-light/40' : 'bg-accent border-white/40',
+              'bg-accent border-white/40',
             )}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
                 <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" />
@@ -372,148 +279,16 @@ export default function DashboardPage() {
             <AvatarCropModal imageSrc={cropSrc} onCancel={handleCropCancel} onConfirm={handleCropConfirm} />
           )}
 
-          {/* Name + badges */}
+          {/* Profile name and photo status */}
           <div className="flex-1 min-w-0 pb-2">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-display-md sm:text-display-lg font-display font-bold text-text-primary">
-                {user?.displayName || 'Your Profile'}
-              </h1>
-              {isPremium && <PremiumCrown className="text-premium-light" />}
-            </div>
-
+            <h1 className="text-display-md sm:text-display-lg font-display font-bold text-text-primary">
+              {user?.displayName || 'Your Profile'}
+            </h1>
             {uploadingAvatar && <p className="text-body-sm text-text-muted mt-1 animate-pulse">Saving your new photo…</p>}
             {avatarError && <p className="text-body-sm text-red-400 mt-1">{avatarError}</p>}
-
-            <div className="flex items-center gap-3 flex-wrap mt-2">
-              {/* Role Badge */}
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-body-xs font-semibold uppercase tracking-wider',
-                  isAdmin
-                    ? 'bg-accent/20 text-accent-light border border-accent/30'
-                    : isPremium
-                      ? 'bg-premium/20 text-premium-light border border-premium/30'
-                      : 'bg-glass-surface text-text-muted border border-glass-border',
-                )}
-              >
-                {isPremium && <PremiumCrown />}
-                {roleLabel}
-              </span>
-
-              {/* Premium Badge */}
-              {isPremium && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-body-xs font-semibold bg-premium/15 text-premium-light border border-premium/30">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2z" /></svg>
-                  Premium
-                </span>
-              )}
-
-              <span className="text-body-sm text-text-muted">Member since {memberSince}</span>
-              {user?.country && <span className="text-body-sm text-text-muted">· {user.country}</span>}
-
-              {/* Email Verification Badge */}
-              {user?.emailVerified ? (
-                <span className="inline-flex items-center gap-1 text-body-sm text-success font-medium">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><path d="M22 4L12 14.01l-3-3" /></svg>
-                  Email Verified
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-body-sm text-premium-light font-medium">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
-                  ⚠ Email Not Verified
-                </span>
-              )}
-            </div>
-
-            {/* Verification actions */}
-            {!user?.emailVerified && (
-              <div className="flex items-center gap-2 mt-3 flex-wrap">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleSendVerification}
-                  isLoading={verifyLoading === 'send'}
-                >
-                  Send Verification Email
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleRefreshVerification}
-                  isLoading={verifyLoading === 'refresh'}
-                >
-                  Refresh Status
-                </Button>
-                {verifyMessage && <span className="text-body-xs text-success">{verifyMessage}</span>}
-                {verifyError && <span className="text-body-xs text-red-400">{verifyError}</span>}
-              </div>
-            )}
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center gap-2 flex-shrink-0 pb-2">
-            <Button
-              variant="secondary"
-              onClick={() => setEditingProfile((v) => !v)}
-              className="flex items-center gap-2"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
-                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              Edit Profile
-            </Button>
-            <Button variant="ghost" onClick={handleLogout}>Sign Out</Button>
+            {avatarNotice && <p className="text-body-sm text-success mt-1">{avatarNotice}</p>}
           </div>
         </div>
-
-        {/* ── Edit Profile Panel ── */}
-        {editingProfile && (
-          <GlassPanel className="mb-6 border-premium/20 animate-fade-in">
-            <h3 className="text-body font-semibold text-text-primary mb-4 flex items-center gap-2">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
-                <path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              Edit Profile
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-              <Input
-                label="Display Name"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Your full name"
-              />
-              <Input
-                label="Username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. jane_doe"
-              />
-              <Input
-                label="Phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="e.g. +234 800 000 0000"
-              />
-              <Input
-                label="Country"
-                value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                placeholder="e.g. Nigeria"
-              />
-            </div>
-            <div className="flex gap-3">
-              <Button onClick={handleSaveProfile} isLoading={saving}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8" /><path d="M7 3v5h8" /></svg>
-                Save Changes
-              </Button>
-              <Button variant="ghost" onClick={() => setEditingProfile(false)}>Cancel</Button>
-            </div>
-            {saveError && <p className="text-body-sm text-red-400 mt-3">{saveError}</p>}
-          </GlassPanel>
-        )}
 
         <div className="space-y-8">
           {/* ── 6 Premium Stat Cards ── */}
@@ -572,35 +347,6 @@ export default function DashboardPage() {
               chipBg="bg-premium/15"
               linkTo={ROUTES.WATCHLIST}
             />
-          </div>
-
-          <div className="grid grid-cols-1 gap-5">
-            {/* Profile Information Card */}
-            <GlassPanel className="hover:shadow-glass-lg transition-shadow duration-normal">
-              <h2 className="text-body font-semibold text-text-primary mb-5 flex items-center gap-2">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-                Profile Information
-              </h2>
-              <div className="grid grid-cols-1 gap-y-3 text-body-sm">
-                <ProfileInfoRow icon={<g><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" /><circle cx="12" cy="7" r="4" /></g>} label="Full Name" value={user?.displayName || '—'} />
-                <ProfileInfoRow icon={<g><path d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-5.13a3 3 0 11-6 0 3 3 0 016 0zm6 0a3 3 0 11-6 0 3 3 0 016 0z" /></g>} label="Username" value={user?.username || '—'} />
-                <ProfileInfoRow icon={<g><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M2 7l10 6 10-6" /></g>} label="Email" value={user?.email || '—'} />
-                <ProfileInfoRow icon={<g><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z" /></g>} label="Phone" value={user?.phone || '—'} />
-                <ProfileInfoRow icon={<g><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" /></g>} label="Country" value={user?.country || '—'} />
-                <ProfileInfoRow icon={<PremiumCrown />} label="Account Type" value={roleLabel} valueClass={isPremium ? 'text-premium-light' : ''} />
-                <ProfileInfoRow icon={<g><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></g>} label="Date Joined" value={memberSince} />
-                <ProfileInfoRow icon={<g><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></g>} label="Status" value={user?.blocked ? 'Blocked' : 'Active'} valueClass={user?.blocked ? 'text-red-400' : 'text-success'} />
-                <ProfileInfoRow
-                  icon={<g><path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><path d="M22 4L12 14.01l-3-3" /></g>}
-                  label="Email Verified"
-                  value={user?.emailVerified ? 'Verified' : 'Not Verified'}
-                  valueClass={user?.emailVerified ? 'text-success' : 'text-text-muted'}
-                />
-              </div>
-            </GlassPanel>
           </div>
 
           {/* ── Streaming Content Sections ── */}
@@ -682,29 +428,4 @@ function StatCard({
   );
 
   return linkTo ? <Link to={linkTo}>{content}</Link> : content;
-}
-
-// ─── Profile Info Row ────────────────────────────────────
-function ProfileInfoRow({
-  icon,
-  label,
-  value,
-  valueClass,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  valueClass?: string;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-1 border-b border-glass-border last:border-b-0">
-      <dt className="flex items-center gap-2.5 text-text-muted flex-shrink-0">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="flex-shrink-0">
-          {icon}
-        </svg>
-        <span className="text-body-sm">{label}</span>
-      </dt>
-      <dd className={cn('font-medium truncate text-right max-w-[60%]', valueClass ?? 'text-text-primary')}>{value}</dd>
-    </div>
-  );
 }
