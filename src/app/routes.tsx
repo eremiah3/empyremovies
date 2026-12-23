@@ -2,8 +2,6 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 're
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ROUTES } from '@/shared/constants/routes';
 import { AppLayout } from '@/app/AppLayout';
-import { AuthGuard } from '@/features/auth/components/AuthGuard';
-import { GuestGuard } from '@/features/auth/components/GuestGuard';
 import { RoleGuard } from '@/features/auth/components/RoleGuard';
 
 // ─── Page Components (lazy-loaded) ───────────────────────
@@ -17,10 +15,6 @@ const WatchlistPage = lazy(() => import('@/features/watchlist/components/Watchli
 const FavoritesPage = lazy(() => import('@/features/favorites/components/FavoritesPage'));
 const DashboardPage = lazy(() => import('@/features/user-dashboard/pages/DashboardPage'));
 const NotificationsPage = lazy(() => import('@/features/notifications/components/NotificationsPage'));
-const LoginPage = lazy(() => import('@/features/auth/components/LoginPage'));
-const SignUpPage = lazy(() => import('@/features/auth/components/SignUpPage'));
-const ForgotPasswordPage = lazy(() => import('@/features/auth/components/ForgotPasswordPage'));
-const UpgradePage = lazy(() => import('@/features/payments/pages/UpgradePage'));
 const AdminOverviewPage = lazy(() => import('@/features/admin/pages/AdminOverviewPage'));
 const AdminUsersPage = lazy(() => import('@/features/admin/pages/AdminUsersPage'));
 const AdminPremiumPage = lazy(() => import('@/features/admin/pages/AdminPremiumPage'));
@@ -85,16 +79,8 @@ function LazyPage({ Component }: LazyPageProps) {
 export function AppRoutes() {
   return (
     <Routes>
-      {/* ─── Public (Guest-only) Routes ─── */}
-      <Route element={<GuestGuard />}>
-        <Route path={ROUTES.LOGIN} element={<LazyPage Component={LoginPage} />} />
-        <Route path={ROUTES.SIGNUP} element={<LazyPage Component={SignUpPage} />} />
-        <Route path={ROUTES.FORGOT_PASSWORD} element={<LazyPage Component={ForgotPasswordPage} />} />
-      </Route>
-
-      {/* ─── Protected Routes (with App Layout) ─── */}
-      <Route element={<AuthGuard />}>
-        <Route element={<AppLayout />}>
+      {/* ─── Public Routes ─── */}
+      <Route element={<AppLayout />}>
           {/* All authenticated users */}
           <Route path={ROUTES.HOME} element={<LazyPage Component={HomePage} />} />
           <Route path={ROUTES.SEARCH} element={<LazyPage Component={SearchPage} />} />
@@ -106,7 +92,6 @@ export function AppRoutes() {
           <Route path={ROUTES.FAVORITES} element={<LazyPage Component={FavoritesPage} />} />
           <Route path={ROUTES.DASHBOARD} element={<LazyPage Component={DashboardPage} />} />
           <Route path={ROUTES.NOTIFICATIONS} element={<LazyPage Component={NotificationsPage} />} />
-          <Route path={ROUTES.UPGRADE} element={<LazyPage Component={UpgradePage} />} />
 
           {/* Admin only */}
           <Route element={<RoleGuard allowedRoles={['admin']} />}>
@@ -119,7 +104,6 @@ export function AppRoutes() {
             <Route path={ROUTES.ADMIN_ANNOUNCEMENTS} element={<LazyPage Component={AdminAnnouncementsPage} />} />
             <Route path={ROUTES.ADMIN_ANALYTICS} element={<LazyPage Component={AdminAnalyticsPage} />} />
             <Route path={ROUTES.ADMIN_SETTINGS} element={<LazyPage Component={AdminSettingsPage} />} />
-          </Route>
         </Route>
       </Route>
 

@@ -14,7 +14,7 @@ export function AuthGuard() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to={ROUTES.LOGIN} replace />;
+    return <Navigate to={ROUTES.HOME} replace />;
   }
 
   return <Outlet />;

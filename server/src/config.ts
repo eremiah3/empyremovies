@@ -46,6 +46,7 @@ function optionalInt(key: string, defaultValue: number): number {
 
 export const env = {
   PORT: optionalInt('PORT', 4000),
+  HOST: optional('HOST', '0.0.0.0'),
   NODE_ENV: optional('NODE_ENV', 'development'),
   CORS_ORIGINS: optional('CORS_ORIGINS', 'http://localhost:5173').split(','),
 

@@ -23,7 +23,7 @@ app.use(helmet());
 
 // CORS — restrict to configured origins
 app.use(cors({
-  origin: env.CORS_ORIGINS,
+  origin: env.CORS_ORIGINS.map((origin) => origin.trim()).filter(Boolean),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'verif-hash'],
@@ -119,7 +119,7 @@ async function main() {
     }
 
     // Start HTTP server
-    app.listen(env.PORT, () => {
+    app.listen(env.PORT, env.HOST, () => {
       console.log(`[Server] Running on port ${env.PORT} in ${env.NODE_ENV} mode`);
       console.log(`[Server] API available at http://localhost:${env.PORT}/api`);
     });

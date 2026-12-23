@@ -16,7 +16,7 @@ import type {
 // During development the Vite dev server proxies /api to the backend
 // (see vite.config.ts), so a relative base keeps everything working
 // regardless of which port the Express server runs on.
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+import { API_BASE_URL as API_BASE } from '@/shared/config/api';
 // 20s — the server now tries Tubi + Pluto in parallel (5s) then falls
 // back to Videasy (up to 15s). 20s gives the full chain enough time
 // without making the user wait too long.

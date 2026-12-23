@@ -16,15 +16,7 @@ import { getBackdropUrl, getFallbackBackdrop } from '@/shared/utils/imageHelpers
 import { Link } from 'react-router-dom';
 import { cn } from '@/shared/utils/cn';
 import { ROUTES } from '@/shared/constants/routes';
-import { PREMIUM_DURATION_DAYS } from '@/shared/constants/api';
-import { getDaysRemaining } from '@/features/payments/services/subscriptionService';
-import { TokenInfoCard } from '@/features/tokens/components/TokenInfoCard';
 // import type { MediaType } from '@/shared/types/common';
-
-const PAYMENT_METHOD_LABEL: Record<string, string> = {
-  flutterwave: 'Card (Flutterwave)',
-  bank_transfer: 'Bank Transfer',
-};
 
 // ─── Animated Counter ─────────────────────────────────────
 function AnimatedCounter({ value, suffix = '' }: { value: number; suffix?: string }) {
@@ -267,9 +259,6 @@ export default function DashboardPage() {
   const isPremium = user?.role === 'premium' || user?.role === 'admin';
   const isAdmin = user?.role === 'admin';
   const roleLabel = isAdmin ? 'Admin' : isPremium ? 'Premium Member' : 'Free Member';
-  const daysRemaining = user?.subscriptionExpiryDate ? getDaysRemaining(user.subscriptionExpiryDate) : 0;
-  const subscriptionActive = user?.subscriptionStatus === 'active';
-  const progressPct = Math.min(100, Math.round((daysRemaining / PREMIUM_DURATION_DAYS) * 100));
   const memberSince = user?.createdAt
     ? user.createdAt.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
     : '—';
@@ -527,11 +516,6 @@ export default function DashboardPage() {
         )}
 
         <div className="space-y-8">
-          {/* ── Token Earning & Redemption ── */}
-          {user && (
-            <TokenInfoCard />
-          )}
-
           {/* ── 6 Premium Stat Cards ── */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <StatCard
@@ -590,79 +574,7 @@ export default function DashboardPage() {
             />
           </div>
 
-          {/* ── Subscription + Profile Info Side-by-Side ── */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Subscription Card */}
-            <GlassPanel className={cn(isPremium ? 'border-premium/30' : '', 'hover:shadow-glass-lg transition-shadow duration-normal')}>
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-body font-semibold text-text-primary flex items-center gap-2">
-                  {isPremium && <PremiumCrown />}
-                  {roleLabel.replace(' Member', '')} Plan
-                </h2>
-                {subscriptionActive && (
-                  <span className="px-2.5 py-0.5 rounded-full text-body-xs font-medium bg-success/20 text-success border border-success/30">
-                    Active
-                  </span>
-                )}
-              </div>
-
-              {subscriptionActive ? (
-                <>
-                  <div className="flex items-center gap-2 text-body-sm text-premium-light mb-4 bg-premium/10 rounded-glass px-3 py-2">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
-                    <span className="font-semibold">{daysRemaining}</span> day{daysRemaining !== 1 ? 's' : ''} remaining
-                  </div>
-                  <dl className="grid grid-cols-2 gap-y-3 text-body-sm mb-4">
-                    <dt className="text-text-muted">Start Date</dt>
-                    <dd className="text-text-primary font-medium text-right">
-                      {user?.subscriptionStartDate ? user.subscriptionStartDate.toDate().toLocaleDateString() : '—'}
-                    </dd>
-                    <dt className="text-text-muted">Renewal Date</dt>
-                    <dd className="text-text-primary font-medium text-right">
-                      {user?.subscriptionExpiryDate ? user.subscriptionExpiryDate.toDate().toLocaleDateString() : '—'}
-                    </dd>
-                    <dt className="text-text-muted">Payment Method</dt>
-                    <dd className="text-text-primary font-medium text-right">
-                      {user?.paymentMethod ? PAYMENT_METHOD_LABEL[user.paymentMethod] ?? user.paymentMethod : '—'}
-                    </dd>
-                  </dl>
-                  <div className="h-2 rounded-full bg-glass-surface overflow-hidden mb-4">
-                    <div
-                      className="h-full rounded-full transition-all duration-cinematic"
-                      style={{ width: `${progressPct}%`, background: 'linear-gradient(90deg, var(--color-premium), var(--color-premium-light))' }}
-                    />
-                  </div>
-                </>
-              ) : isAdmin ? (
-                <div className="bg-accent/10 rounded-glass px-4 py-3 mb-4">
-                  <p className="text-body-sm text-accent-light font-medium">
-                    Admin accounts have full platform access, independent of any subscription.
-                  </p>
-                </div>
-              ) : (
-                <div className="bg-glass-surface rounded-glass px-4 py-3 mb-4">
-                  <p className="text-body-sm text-text-secondary">
-                    You're on the Free plan. Upgrade to unlock Premium titles and everything Premium has to offer.
-                  </p>
-                </div>
-              )}
-
-              {!isAdmin && (
-                <div className="flex gap-3">
-                  <Link to={ROUTES.UPGRADE} className="flex-1">
-                    <Button variant={isPremium ? 'secondary' : 'primary'} fullWidth>
-                      {isPremium ? 'Manage Subscription' : 'Upgrade to Premium'}
-                    </Button>
-                  </Link>
-                  {isPremium && (
-                    <Button variant="ghost" className="text-red-400 hover:text-red-300">
-                      Cancel
-                    </Button>
-                  )}
-                </div>
-              )}
-            </GlassPanel>
-
+          <div className="grid grid-cols-1 gap-5">
             {/* Profile Information Card */}
             <GlassPanel className="hover:shadow-glass-lg transition-shadow duration-normal">
               <h2 className="text-body font-semibold text-text-primary mb-5 flex items-center gap-2">

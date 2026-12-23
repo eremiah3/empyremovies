@@ -5,7 +5,6 @@ import { useTVSeason } from '@/features/movie-details/hooks/useTVSeason';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getFallbackBackdrop, getFallbackPoster } from '@/shared/utils/imageHelpers';
 import { formatDate, formatVoteAverage } from '@/shared/utils/formatters';
 import { InlinePlayer } from '@/features/streaming/components/InlinePlayer';
-import { DownloadButton } from '@/features/streaming/components/DownloadButton';
 import { EpisodeEndOverlay } from '@/features/streaming/components/EpisodeEndOverlay';
 import { SeasonSelector } from '@/features/movie-details/components/SeasonSelector';
 import { EpisodeList } from '@/features/movie-details/components/EpisodeList';
@@ -229,17 +228,6 @@ export default function TVDetailsPage() {
                 {resumeEntry ? 'Resume' : 'Watch Now'}
               </Button>
 
-              <DownloadButton
-                tmdbId={show.id}
-                mediaType="tv"
-                title={`${show.name} S${selectedSeason}E${selectedEpisode}`}
-                season={selectedSeason}
-                episode={selectedEpisode}
-                episodeRuntimeMinutes={
-                  episodes.find((e) => e.episode_number === selectedEpisode)?.runtime || 45
-                }
-                onPlayHere={() => setShowPlayer(true)}
-              />
 
             </div>
 

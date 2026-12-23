@@ -11,7 +11,7 @@ export function RoleGuard({ allowedRoles }: RoleGuardProps) {
   const user = useAuthStore((state) => state.user);
 
   if (!user) {
-    return <Navigate to={ROUTES.LOGIN} replace />;
+    return <Navigate to={ROUTES.HOME} replace />;
   }
 
   if (user.blocked) {

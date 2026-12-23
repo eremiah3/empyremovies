@@ -1,10 +1,5 @@
 export const ROUTES = {
-  // Public (guest-only)
-  LOGIN: '/login',
-  SIGNUP: '/signup',
-  FORGOT_PASSWORD: '/forgot-password',
-
-  // Protected (all authenticated users)
+  // Public
   HOME: '/',
   SEARCH: '/search',
   CATEGORIES: '/categories',
@@ -15,7 +10,6 @@ export const ROUTES = {
   FAVORITES: '/favorites',
   DASHBOARD: '/dashboard',
   NOTIFICATIONS: '/notifications',
-  UPGRADE: '/upgrade',
 
   // Admin only
   ADMIN_OVERVIEW: '/admin',

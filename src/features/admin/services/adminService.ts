@@ -13,6 +13,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import type { UserDocument, PaymentRequestDocument, SubscriptionDocument } from '@/shared/types/common';
+import { API_BASE_URL } from '@/shared/config/api';
 
 const USERS_COLLECTION = 'users';
 const PAYMENTS_COLLECTION = 'paymentRequests';
@@ -76,8 +77,7 @@ export async function toggleBlockUser(userId: string, block: boolean, reason?: s
  */
 export async function deleteUser(userId: string): Promise<void> {
   const authToken = await getAuthToken();
-  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
-  const response = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(userId)}`, {
+  const response = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}`, {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json',
@@ -129,8 +129,7 @@ export async function getAllSubscriptions(): Promise<SubscriptionDocument[]> {
 export async function cancelSubscription(subscriptionId: string, userId: string): Promise<void> {
   // Cancel via Express backend admin API (Prisma/SQLite)
   const authToken = await getAuthToken();
-  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
-  const response = await fetch(`${baseUrl}/api/admin/subscriptions/${subscriptionId}/cancel`, {
+  const response = await fetch(`${API_BASE_URL}/api/admin/subscriptions/${subscriptionId}/cancel`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

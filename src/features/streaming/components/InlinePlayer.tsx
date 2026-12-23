@@ -2,10 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { getBackdropUrl } from '@/shared/utils/imageHelpers';
 import { VideoPlayer } from '@/features/player/components/VideoPlayer';
 import { useContinueWatching } from '@/features/continue-watching/hooks/useContinueWatching';
-import { useAuthStore } from '@/features/auth/store/authStore';
-import { useTokensStore, TOKEN_EARN_INTERVAL } from '@/features/tokens/store/tokensStore';
-import { notifyTokensEarned } from '@/features/tokens/components/EarnNotification';
 import { tmdbService } from '@/shared/services/tmdb';
+import { API_BASE_URL } from '@/shared/config/api';
 import {
   getMovieManifest,
   getTVManifest,
@@ -117,9 +115,7 @@ export function InlinePlayer({
   resumeSeconds,
   onEnded,
 }: InlinePlayerProps) {
-  const user = useAuthStore((state) => state.user);
   const { updateProgress } = useContinueWatching();
-  const reportWatchProgress = useTokensStore((state) => state.reportWatchProgress);
 
   const [hasStarted, setHasStarted] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -144,13 +140,10 @@ export function InlinePlayer({
   const seasonEpisodesCacheRef = useRef<Record<number, EpisodeSelectorEpisode[]>>({});
   const seasonLoadCountRef = useRef(0);
 
-  const accumulatedWatchRef = useRef(0);
-  const lastReportedRef = useRef(0);
-  const embedWatchAccumRef = useRef(0);
   const embedWatchElapsedRef = useRef(0);
 
   const backdropUrl = backdropPath ? getBackdropUrl(backdropPath, 'original') : undefined;
-  const apiBase = import.meta.env.VITE_API_BASE_URL || '';
+  const apiBase = API_BASE_URL;
 
   useEffect(() => {
     if (season !== undefined && season !== activeSeason) setActiveSeason(season);
@@ -386,22 +379,6 @@ export function InlinePlayer({
           episode: mediaType === 'tv' ? activeEpisode : undefined,
         });
       }
-      if (user) {
-        // Track elapsed time since the last report check. timeupdate fires
-        // ~4x/sec, so we accumulate small increments until we hit the
-        // 120-second interval, then report the accrued watch time.
-        const elapsedSinceLast = currentTime - lastReportedRef.current;
-        lastReportedRef.current = currentTime;
-        if (elapsedSinceLast > 0 && elapsedSinceLast < 60) {
-          accumulatedWatchRef.current += elapsedSinceLast;
-          if (accumulatedWatchRef.current >= TOKEN_EARN_INTERVAL) {
-            reportWatchProgress(accumulatedWatchRef.current).then((result) => {
-              accumulatedWatchRef.current = 0;
-              if (result.tokensEarned > 0) notifyTokensEarned(result.tokensEarned);
-            });
-          }
-        }
-      }
     },
     [
       tmdbId,
@@ -411,9 +388,7 @@ export function InlinePlayer({
       activeEpisode,
       posterPath,
       backdropPath,
-      user,
       updateProgress,
-      reportWatchProgress,
     ],
   );
 
@@ -424,11 +399,6 @@ export function InlinePlayer({
   const handlePlayClick = useCallback(() => {
     setIsTransitioning(true);
     setHasStarted(true);
-    // Start token tracking from the resume position so we don't award
-    // tokens for time the user already watched before.
-    lastReportedRef.current = resumeSeconds ?? 0;
-    accumulatedWatchRef.current = 0;
-    embedWatchAccumRef.current = 0;
     embedWatchElapsedRef.current = resumeSeconds ?? 0;
     loadStream();
     window.setTimeout(() => setIsTransitioning(false), TRANSITION_MS);
@@ -457,9 +427,6 @@ export function InlinePlayer({
       setEmbedUrl(null);
       setSubtitleTracks([]);
       setOriginalLanguage(undefined);
-      lastReportedRef.current = 0;
-      accumulatedWatchRef.current = 0;
-      embedWatchAccumRef.current = 0;
       embedWatchElapsedRef.current = 0;
       setActiveSeason(nextSeason);
       setActiveEpisode(nextEpisode);
@@ -481,31 +448,13 @@ export function InlinePlayer({
   const showFallbackIframe = Boolean(useFallback && fallbackUrl);
   const isEmbedMode = showEmbed || showFallbackIframe;
 
-  // Timer-based watch tracking for embed/iframe playback (no HLS progress events).
-  // The HLS path uses the video element's timeupdate events; iframes are
-  // cross-origin so we can't access their video element — this timer is the
-  // only way to track watch time and earn tokens for embed playback.
+  // Timer-based progress tracking for embed/iframe playback (no HLS progress events).
+  // Cross-origin iframes do not expose their video element, so this timer
+  // provides the continue-watching position.
   useEffect(() => {
     if (!hasStarted || !isEmbedMode) return;
-
-    // Note: resetting accumulators is handled by handlePlayClick/handleEpisodeSelect
-    // so we don't wipe the resume position here (embedWatchElapsedRef starts at
-    // resumeSeconds ?? 0 when resuming a previous session).
-
     const timer = window.setInterval(() => {
-      // Accumulate 10 seconds of watch time
       embedWatchElapsedRef.current += 10;
-      embedWatchAccumRef.current += 10;
-
-      // Report tokens if we've hit the 120s interval
-      if (user && embedWatchAccumRef.current >= TOKEN_EARN_INTERVAL) {
-        const watchSeconds = embedWatchAccumRef.current;
-        embedWatchAccumRef.current = 0;
-        reportWatchProgress(watchSeconds).then((result) => {
-          if (result.tokensEarned > 0) notifyTokensEarned(result.tokensEarned);
-        });
-      }
-
       // Update continue watching with elapsed watch time
       updateProgress(mediaType, tmdbId, {
         title,
@@ -524,7 +473,6 @@ export function InlinePlayer({
   }, [
     hasStarted,
     isEmbedMode,
-    user,
     mediaType,
     tmdbId,
     title,
@@ -533,7 +481,6 @@ export function InlinePlayer({
     activeSeason,
     activeEpisode,
     updateProgress,
-    reportWatchProgress,
   ]);
 
   return (

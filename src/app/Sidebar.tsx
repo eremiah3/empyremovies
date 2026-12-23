@@ -2,9 +2,7 @@ import type { ReactElement } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/features/auth/store/authStore';
 import { ROUTES } from '@/shared/constants/routes';
-import { Button } from '@/shared/components/Button';
 import { InstallButton } from '@/shared/components/InstallButton';
-import { TokenBalance } from '@/features/tokens/components/TokenBalance';
 import { cn } from '@/shared/utils/cn';
 
 interface NavItem {
@@ -191,15 +189,13 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
-  const isPremium = user?.role === 'premium' || isAdmin;
-
   const handleLogout = async () => {
     const { auth } = await import('@/shared/services/firebase');
     const { signOut } = await import('firebase/auth');
     await signOut(auth);
     logout();
     onCloseMobile();
-    navigate(ROUTES.LOGIN);
+    navigate(ROUTES.HOME);
   };
 
   return (
@@ -252,9 +248,6 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
           {/* Install App Button */}
           <InstallButton />
 
-          {/* Token Balance */}
-          <TokenBalance />
-
           {isAdmin && (
             <>
               <p className="px-3 pt-4 pb-1 text-body-xs font-semibold uppercase tracking-wider text-text-muted">
@@ -292,24 +285,6 @@ export function Sidebar({ isMobileOpen, onCloseMobile }: SidebarProps) {
           )}
         </nav>
 
-        {!isPremium && (
-          <div className="p-4 flex-shrink-0">
-            <div className="rounded-glass-lg bg-gradient-to-br from-premium/20 to-accent/10 border border-premium/25 p-4">
-              <div className="flex items-center gap-2 mb-1.5">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-premium-light">
-                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                </svg>
-                <span className="text-body-sm font-semibold text-text-primary">Upgrade to Premium</span>
-              </div>
-              <p className="text-body-xs text-text-secondary mb-3">
-                Unlock all premium movies and series, watch without limits.
-              </p>
-              <Link to={ROUTES.UPGRADE} onClick={onCloseMobile}>
-                <Button variant="primary" size="sm" fullWidth>Upgrade Now</Button>
-              </Link>
-            </div>
-          </div>
-        )}
       </aside>
     </>
   );

@@ -1,33 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuthStore } from '@/features/auth/store/authStore';
 import { useThemeStore } from '@/features/auth/store/themeStore';
 import { ROUTES } from '@/shared/constants/routes';
-import { cn } from '@/shared/utils/cn';
 
 interface TopBarProps {
   onOpenMobileSidebar: () => void;
 }
 
 export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
-  const { user, logout } = useAuthStore();
   const { mode, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     if (!query.trim()) return;
     navigate(`${ROUTES.SEARCH}?q=${encodeURIComponent(query.trim())}`);
-  };
-
-  const handleLogout = async () => {
-    const { auth } = await import('@/shared/services/firebase');
-    const { signOut } = await import('firebase/auth');
-    await signOut(auth);
-    logout();
-    navigate(ROUTES.LOGIN);
   };
 
   return (
@@ -95,50 +83,6 @@ export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
           </svg>
         </Link>
 
-        {/* Profile dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            className="flex items-center gap-2 p-1 pr-2 rounded-full hover:bg-glass-surface transition-colors duration-fast"
-          >
-            {user?.photoURL ? (
-              <img src={user.photoURL} alt="" className="w-8 h-8 rounded-full object-cover" />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-accent/20 text-accent-light flex items-center justify-center text-body-sm font-semibold">
-                {user?.displayName?.charAt(0)?.toUpperCase() ?? 'U'}
-              </div>
-            )}
-            <span className="hidden sm:block text-body-sm font-medium text-text-primary">
-              {user?.displayName ?? 'Account'}
-            </span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={cn('text-text-muted transition-transform', menuOpen && 'rotate-180')}>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-
-          {menuOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 top-full mt-2 w-48 rounded-glass-lg bg-glass-elevated backdrop-blur-glass-heavy border border-glass-border shadow-glass-lg py-1.5 z-20 animate-scale-in">
-                <Link
-                  to={ROUTES.DASHBOARD}
-                  onClick={() => setMenuOpen(false)}
-                  className="block px-4 py-2 text-body-sm text-text-secondary hover:text-text-primary hover:bg-glass-surface"
-                >
-                  Profile
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="block w-full text-left px-4 py-2 text-body-sm text-text-secondary hover:text-text-primary hover:bg-glass-surface"
-                >
-                  Sign Out
-                </button>
-              </div>
-            </>
-          )}
-        </div>
       </div>
     </header>
   );
