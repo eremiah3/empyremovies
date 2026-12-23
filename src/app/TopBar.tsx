@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useAuthStore } from '@/features/auth/store/authStore';
 import { useThemeStore } from '@/features/auth/store/themeStore';
 import { ROUTES } from '@/shared/constants/routes';
 
@@ -8,6 +9,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
+  const user = useAuthStore((state) => state.user);
   const { mode, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -81,6 +83,25 @@ export function TopBar({ onOpenMobileSidebar }: TopBarProps) {
             <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 01-3.46 0" />
           </svg>
+        </Link>
+
+        <Link
+          to={ROUTES.DASHBOARD}
+          className="flex items-center justify-center w-9 h-9 rounded-full ring-1 ring-glass-border hover:ring-accent/60 transition-colors"
+          aria-label="Open profile"
+          title="Profile"
+        >
+          {user?.photoURL ? (
+            <img
+              src={user.photoURL}
+              alt=""
+              className="w-full h-full rounded-full object-cover"
+            />
+          ) : (
+            <span className="w-full h-full rounded-full bg-accent/20 text-accent-light flex items-center justify-center text-body-sm font-semibold">
+              {user?.displayName?.charAt(0)?.toUpperCase() ?? 'U'}
+            </span>
+          )}
         </Link>
 
       </div>

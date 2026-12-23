@@ -57,6 +57,15 @@ function HeartIcon({ className }: { className?: string }) {
   );
 }
 
+function ProfileIcon({ className }: { className?: string }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className={className}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M5 21a7 7 0 0114 0" />
+    </svg>
+  );
+}
+
 function BellIcon({ className }: { className?: string }) {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className={className}>
@@ -163,6 +172,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: ROUTES.CATEGORIES, label: 'Categories', icon: GridIcon },
   { to: ROUTES.WATCHLIST, label: 'My Watchlist', icon: BookmarkIcon },
   { to: ROUTES.FAVORITES, label: 'Favorites', icon: HeartIcon },
+  { to: ROUTES.DASHBOARD, label: 'Profile', icon: ProfileIcon },
   { to: ROUTES.NOTIFICATIONS, label: 'Notifications', icon: BellIcon },
 ];
 
